@@ -1,0 +1,311 @@
+"""Authoritative mobile capture ingestion endpoint (POST /api/ingest)."""
+
+import secrets
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.models import CaptureAlias, Transaction, User, UserPreferences, UserProfile
+from backend.routers.transactions import _map_bucket_and_category
+from backend.routers.user_data import serialize_transaction
+from backend.schemas import IngestRequest
+from backend.security import get_current_user
+from backend.services.bank_parsers import parse_transaction_message, resolve_bank_label
+from backend.services.budget_503020 import effective_income, get_current_month_expenses, js_round
+
+router = APIRouter(prefix="/api", tags=["ingest"])
+
+
+class SavingsWarningPayload(BaseModel):
+    """Payload instructing Android SyncWorker to dispatch SMS + system notification."""
+
+    triggered: bool = True
+    phone_number: str
+    remaining_balance: int
+    savings_target: int
+    sms_message: str
+    notification_title: str
+    notification_body: str
+
+
+class IngestResponse(BaseModel):
+    """Deterministic response returned to the slim Android capture client."""
+
+    status: Literal["stored", "duplicate", "ignored"]
+    id: str | None = None
+    deduplicated_by: Literal["capture_id", "5s_window"] | None = None
+    action: Literal["needs_categorization", "auto_filed", "duplicate", "ignored"]
+    amount: float | None = None
+    type: Literal["debit", "credit"] | None = None
+    bucket: str | None = None
+    category: str | None = None
+    reason: str | None = None
+    bank: str | None = None
+    availableBalance: float | None = None
+    savings_warning: SavingsWarningPayload | None = None
+
+
+def _apply_late_category(txn: Transaction, requested_category: str | None) -> bool:
+    """Only fill bucket/category if the surviving row is still Uncategorized."""
+    if not requested_category or not requested_category.strip():
+        return False
+    if requested_category.strip().lower() == "uncategorized":
+        return False
+    if txn.bucket != "Uncategorized" and txn.category != "Uncategorized":
+        return False
+
+    bucket, sub_category, _ = _map_bucket_and_category(txn.txn_type, requested_category)
+    txn.bucket = bucket
+    txn.category = sub_category
+    return True
+
+
+def _build_response_from_txn(
+    txn: Transaction,
+    *,
+    status: Literal["stored", "duplicate"],
+    deduplicated_by: Literal["capture_id", "5s_window"] | None,
+    action: Literal["needs_categorization", "auto_filed", "duplicate"],
+    savings_warning: SavingsWarningPayload | None = None,
+) -> IngestResponse:
+    return IngestResponse(
+        status=status,
+        id=txn.external_id,
+        deduplicated_by=deduplicated_by,
+        action=action,
+        amount=txn.amount,
+        type="credit" if txn.txn_type == "credit" else "debit",
+        bucket=txn.bucket,
+        category=txn.category,
+        reason=txn.note or None,
+        bank=txn.bank,
+        availableBalance=txn.available_balance,
+        savings_warning=savings_warning,
+    )
+
+
+def _evaluate_savings_warning(db: Session, user: User, capture_dt: datetime) -> SavingsWarningPayload | None:
+    """Check whether (base_income + credits) - debits fell below savings target for capture month."""
+    profile = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
+    prefs = db.query(UserPreferences).filter(UserPreferences.user_id == user.id).first()
+    if profile is None or prefs is None or not prefs.phone_number.strip():
+        return None
+    if profile.income <= 0 or profile.savings_split <= 0:
+        return None
+
+    month_key = capture_dt.strftime("%Y-%m")
+    if prefs.last_warned_month == month_key:
+        return None
+
+    txns = db.query(Transaction).filter(Transaction.user_id == user.id).all()
+    exp_dicts = [serialize_transaction(t).model_dump() for t in txns]
+    ref_date = capture_dt.date()
+
+    eff_inc = effective_income(profile.income, exp_dicts, reference_date=ref_date)
+    savings_target = js_round(eff_inc * (profile.savings_split / 100.0))
+    if savings_target <= 0:
+        return None
+
+    month_debits = sum(
+        float(x.get("amount") or 0)
+        for x in get_current_month_expenses(exp_dicts, reference_date=ref_date)
+    )
+    remaining_balance = js_round(eff_inc - month_debits)
+    if remaining_balance >= savings_target:
+        return None
+
+    prefs.last_warned_month = month_key
+    db.commit()
+
+    return SavingsWarningPayload(
+        triggered=True,
+        phone_number=prefs.phone_number.strip(),
+        remaining_balance=remaining_balance,
+        savings_target=savings_target,
+        sms_message=(
+            f"MoneyWise Alert: Your remaining balance (₹{remaining_balance}) has fallen below "
+            f"your monthly savings threshold (₹{savings_target}). Please manage your spends!"
+        ),
+        notification_title="⚠️ MoneyWise Savings Warning",
+        notification_body=(
+            f"Your balance (₹{remaining_balance}) has fallen below your savings threshold "
+            f"(₹{savings_target}). Please manage your spends!"
+        ),
+    )
+
+
+def _resolve_existing_by_capture_id(db: Session, user_id: int, capture_id: str) -> Transaction | None:
+    """Find surviving Transaction via CaptureAlias or direct Transaction.capture_id."""
+    alias = (
+        db.query(CaptureAlias)
+        .filter(CaptureAlias.user_id == user_id, CaptureAlias.capture_id == capture_id)
+        .first()
+    )
+    if alias is not None:
+        return db.query(Transaction).filter(Transaction.id == alias.transaction_id).first()
+    return (
+        db.query(Transaction)
+        .filter(Transaction.user_id == user_id, Transaction.capture_id == capture_id)
+        .first()
+    )
+
+
+@router.post("/ingest", response_model=IngestResponse)
+def ingest_raw_capture(
+    payload: IngestRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> IngestResponse:
+    """Parse raw SMS/notification text, enforce two-stage dedupe, and store transaction."""
+    # Stage 1: Idempotent capture_id lookup (covers original and 5s-absorbed retries)
+    existing_by_cid = _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
+    if existing_by_cid is not None:
+        if _apply_late_category(existing_by_cid, payload.category):
+            db.commit()
+            db.refresh(existing_by_cid)
+        return _build_response_from_txn(
+            existing_by_cid,
+            status="duplicate",
+            deduplicated_by="capture_id",
+            action="duplicate",
+        )
+
+    # Authoritative server-side parsing
+    resolved = resolve_bank_label(payload.source_type, payload.sender_or_package)
+    if resolved is None:
+        return IngestResponse(status="ignored", action="ignored")
+
+    pkg_hint, bank_label = resolved
+    parsed = parse_transaction_message(pkg_hint, bank_label, payload.raw_text)
+    if parsed is None:
+        return IngestResponse(status="ignored", action="ignored")
+
+    # Stage 2: Client capture-timestamp 5-second window dedupe (same user, amount, txn_type)
+    target_ts = int(payload.timestamp)
+    candidates = (
+        db.query(Transaction)
+        .filter(
+            Transaction.user_id == current_user.id,
+            Transaction.amount == parsed.amount,
+            Transaction.txn_type == parsed.type,
+            Transaction.timestamp_ms.is_not(None),
+        )
+        .all()
+    )
+    existing_5s = next(
+        (row for row in candidates if abs(int(row.timestamp_ms) - target_ts) < 5000),
+        None,
+    )
+    if existing_5s is not None:
+        surviving_db_id = existing_5s.id
+        try:
+            db.add(
+                CaptureAlias(
+                    user_id=current_user.id,
+                    capture_id=payload.capture_id,
+                    transaction_id=surviving_db_id,
+                )
+            )
+            _apply_late_category(existing_5s, payload.category)
+            db.commit()
+            db.refresh(existing_5s)
+            return _build_response_from_txn(
+                existing_5s,
+                status="duplicate",
+                deduplicated_by="5s_window",
+                action="duplicate",
+            )
+        except IntegrityError:
+            db.rollback()
+            raced = (
+                _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
+                or db.query(Transaction).filter(Transaction.id == surviving_db_id).one()
+            )
+            if _apply_late_category(raced, payload.category):
+                db.commit()
+                db.refresh(raced)
+            return _build_response_from_txn(
+                raced,
+                status="duplicate",
+                deduplicated_by="capture_id",
+                action="duplicate",
+            )
+
+    # Determine bucket, category, and action for new transaction
+    if parsed.type == "credit" or parsed.auto_skip:
+        bucket = "Savings"
+        category = "Other Income"
+        action: Literal["needs_categorization", "auto_filed"] = "auto_filed"
+    elif payload.category and payload.category.strip() and payload.category.strip().lower() != "uncategorized":
+        bucket, category, _ = _map_bucket_and_category("debit", payload.category)
+        action = "auto_filed"
+    else:
+        bucket = "Uncategorized"
+        category = "Uncategorized"
+        action = "needs_categorization"
+
+    capture_dt = datetime.fromtimestamp(target_ts / 1000.0, tz=timezone.utc)
+    txn_date = capture_dt.strftime("%Y-%m-%d")
+    dedupe_key = f"{parsed.amount}-{parsed.type}-{target_ts // 5000}"
+
+    new_txn = Transaction(
+        external_id=secrets.token_hex(4),
+        user_id=current_user.id,
+        amount=parsed.amount,
+        txn_type=parsed.type,
+        bucket=bucket,
+        category=category,
+        txn_date=txn_date,
+        note=parsed.reason or ("Credit alert received" if parsed.type == "credit" else f"{parsed.bank} transaction"),
+        bank=parsed.bank,
+        available_balance=parsed.available_balance,
+        source_type=payload.source_type,
+        raw_text=payload.raw_text,
+        capture_id=payload.capture_id,
+        dedupe_key=dedupe_key,
+        timestamp_ms=target_ts,
+    )
+
+    try:
+        db.add(new_txn)
+        db.flush()
+        db.add(
+            CaptureAlias(
+                user_id=current_user.id,
+                capture_id=payload.capture_id,
+                transaction_id=new_txn.id,
+            )
+        )
+        db.commit()
+        db.refresh(new_txn)
+    except IntegrityError:
+        db.rollback()
+        raced_txn = _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
+        if raced_txn is None:
+            raise
+        if _apply_late_category(raced_txn, payload.category):
+            db.commit()
+            db.refresh(raced_txn)
+        return _build_response_from_txn(
+            raced_txn,
+            status="duplicate",
+            deduplicated_by="capture_id",
+            action="duplicate",
+        )
+
+    savings_warning = None
+    if new_txn.txn_type == "debit":
+        savings_warning = _evaluate_savings_warning(db, current_user, capture_dt)
+
+    return _build_response_from_txn(
+        new_txn,
+        status="stored",
+        deduplicated_by=None,
+        action=action,
+        savings_warning=savings_warning,
+    )

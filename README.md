@@ -2,7 +2,7 @@
 
 A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/20 budget engine** (*Needs / Wants / Savings*) — migrating the original Node/Express + Vanilla JS application to **Python (FastAPI + SQLAlchemy + Pydantic)**, **React (Vite)**, **Docker**, and a slimmed **Kotlin Android capture companion**.
 
-> **Current Status:** Phases 1–3 complete (Backend skeleton, relational SQLAlchemy schema, Argon2 + JWT auth, `/api/user/data`, `/api/transaction/add`, 50/30/20 math services, shared JSON math fixtures, and Budgets/Goals/Subscriptions/Meta routers).
+> **Current Status:** Phases 1–4 complete (Backend skeleton, relational SQLAlchemy schema + `capture_aliases`, Argon2 + JWT auth, `/api/user/data`, `/api/transaction/add`, 50/30/20 math services, Budgets/Goals/Subscriptions/Meta routers, `bank_parsers.py`, and `/api/ingest` with two-stage dedupe & `savings_warning`).
 
 ---
 
@@ -16,27 +16,31 @@ byox_team_03/
 │   │   ├── auth.py              # POST /api/auth/register, /api/auth/login (Argon2 + JWT)
 │   │   ├── budgets.py           # GET /api/meta/constants, /api/budgets/summary, PUT /splits, POST /splits/normalize
 │   │   ├── goals.py             # Savings Goals CRUD + /contribute
+│   │   ├── ingest.py            # POST /api/ingest (bank_parsers + capture_id/5s dedupe + savings_warning)
 │   │   ├── subscriptions.py     # Subscriptions CRUD + merged recurring summary + /mark-used
 │   │   ├── transactions.py      # POST /api/transaction/add (5s dedupe)
 │   │   └── user_data.py         # GET & POST /api/user/data (relational split/reassemble)
 │   ├── services/
 │   │   ├── __init__.py
+│   │   ├── bank_parsers.py      # Ported 5-bank parser (SBI, HDFC, Canara, Union Bank, SuperMoney) + QuickPeek mirror
 │   │   ├── budget_503020.py     # Unified effective_income, splits, audit score, goals, 12% CAGR investments
 │   │   ├── constants.py         # Canonical INVESTMENT_ASSET_TYPES, CATEGORIES_MAPPING, thresholds
 │   │   └── subscriptions.py     # Merged recurring detection, forgotten (>30d), renewal ETA
 │   ├── tests/
 │   │   ├── test_phase1_skeleton.py
 │   │   ├── test_phase2_auth_sync.py
-│   │   └── test_phase3_budgets_goals_subs.py
+│   │   ├── test_phase3_budgets_goals_subs.py
+│   │   └── test_phase4_ingest_and_parsers.py
 │   ├── __init__.py
 │   ├── database.py              # Settings, SQLAlchemy engine (SQLite / Postgres), get_db
 │   ├── main.py                  # FastAPI app, lifespan init_db, CORS, /health
-│   ├── models.py                # Normalized SQLAlchemy ORM tables
+│   ├── models.py                # Normalized SQLAlchemy ORM tables + capture_aliases
 │   ├── requirements.txt
 │   ├── schemas.py               # Pydantic v2 schemas
 │   └── security.py              # Argon2 password hashing, JWT creation/verification
 ├── shared/
 │   └── fixtures/
+│       ├── bank_parser_fixtures.json  # Anonymized shared fixtures for bank_parsers.py & QuickPeek.kt
 │       └── budget_math_fixtures.json  # Shared fixtures for Python (pytest) & React Guest Mode (Vitest)
 ├── docs/
 │   ├── screenshots/             # Reference screenshots from the original app
@@ -95,7 +99,7 @@ uvicorn backend.main:app --reload --port 8000
   ```
 
 ### 4. Run Tests (`pytest`)
-Runs all backend unit, API, and shared fixture tests:
+Runs all backend unit, API, parser, dedupe, and shared fixture tests:
 ```bash
 pytest -v
 ```
@@ -113,6 +117,7 @@ pytest -v
 | `GET` | `/api/user/data` | `Bearer <jwt>` | Reassemble profile, expenses, investments, subscriptions, goals & preferences |
 | `POST` | `/api/user/data` | `Bearer <jwt>` | Split & persist user state across normalized SQLAlchemy tables |
 | `POST` | `/api/transaction/add` | `Bearer <jwt>` | Add or 5s-dedupe update a single transaction |
+| `POST` | `/api/ingest` | `Bearer <jwt>` | Parse raw SMS/notification, apply `capture_id` + 5s dedupe, return `savings_warning` |
 | `GET` | `/api/budgets/summary` | `Bearer <jwt>` | Unified dashboard, investments, analytics, monthly audit, and alert metrics |
 | `PUT` | `/api/budgets/splits` | `Bearer <jwt>` | Update monthly income and 50/30/20 splits |
 | `POST` | `/api/budgets/splits/normalize` | None | Auto-balance 50/30/20 sliders to 100% |
@@ -123,7 +128,7 @@ pytest -v
 
 ## Coming in Upcoming Phases
 
-- **Phase 4–5 (Ingest, Reports & Admin):** `bank_parsers.py` + `/api/ingest` (`capture_id` + `savings_warning`), ReportLab PDF & `python-pptx` exports (with 60s `dl_token`), and admin-protected `/api/admin/analytics`.
+- **Phase 5 (Reports & Admin):** ReportLab PDF & `python-pptx` exports (with 60s `dl_token`) and admin-protected `/api/admin/analytics`.
 - **Phase 6 (Frontend):** Vite + React UI matching the original dark/light screens, `Chart.js` analytics, offline Guest Mode (`Vitest` against `shared/fixtures/`), and Android `AndroidBridge` integration.
-- **Phase 7 (Android Companion):** Slim Kotlin capture agent with `QuickPeek.kt` + `ApiClient.kt` + WorkManager sync and GitHub Actions APK builds.
+- **Phase 7 (Android Companion):** Slim Kotlin capture agent with `QuickPeek.kt` (tested against `shared/fixtures/bank_parser_fixtures.json`) + `ApiClient.kt` + WorkManager sync and GitHub Actions APK builds.
 - **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s and `docker-compose.yml` with PostgreSQL.

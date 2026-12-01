@@ -154,6 +154,30 @@ class Transaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="transactions")
+    capture_aliases: Mapped[list["CaptureAlias"]] = relationship(
+        back_populates="transaction", cascade="all, delete-orphan"
+    )
+
+
+class CaptureAlias(Base):
+    """Maps every accepted or 5s-absorbed client capture_id to its surviving Transaction."""
+
+    __tablename__ = "capture_aliases"
+    __table_args__ = (
+        UniqueConstraint("user_id", "capture_id", name="uq_capture_alias_user_capture"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    capture_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    transaction_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("transactions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    transaction: Mapped["Transaction"] = relationship(back_populates="capture_aliases")
 
 
 class Subscription(Base):

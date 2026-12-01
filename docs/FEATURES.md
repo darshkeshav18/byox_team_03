@@ -135,9 +135,13 @@ When slider $A \in \{\text{needs}, \text{wants}, \text{savings}\}$ changes to va
 
 ## 5. Android Companion Capture & Overlay Flow
 
-- **Instant Local `QuickPeek.kt`:** Applies `autoSkipPatterns` (`interest`, `refund`, `reversal`, `cashback`) and extracts only `(amount, direction)` for instant `OverlayService` display (`"₹<amount> spent/received"`) even offline.
+- **Instant Local `QuickPeek.kt`:** Applies `autoSkipPatterns` (`interest`, `refund`, `reversal`, `cashback`) and non-transaction traps (`OTP`, `promo`, `declined`, `failed`) and extracts only `(amount, direction)` for instant `OverlayService` display (`"₹<amount> spent/received"`) even offline.
 - **5-Second Auto-Dismiss:** If ignored for 5s, category defaults to `"Uncategorized"` so it surfaces in the web **Uncategorized Spend** resolver banner.
-- **Authoritative Server Ingest (`POST /api/ingest`):** Kotlin sends `{ raw_text, source_type, sender_or_package, timestamp_ms, capture_id, category? }`. FastAPI runs `bank_parsers.py`, deduplicates via `capture_id` (idempotent retry) + 5-second `(amount, type)` window, stores the authoritative transaction, and triggers `ACTION_RELOAD_DASHBOARD` after sync.
+- **Authoritative Server Ingest (`POST /api/ingest`):** Kotlin sends `{ raw_text, source_type, sender_or_package, timestamp, capture_id, category? }`. FastAPI runs `bank_parsers.py` and enforces two-stage deduplication:
+  1. `capture_id` lookup (including `capture_aliases` for 5s-absorbed retries and `UNIQUE(user_id, capture_id)` concurrency guard) — idempotent retries never create duplicates.
+  2. Client-capture-timestamp **5-second window** `(user_id, amount, txn_type, abs(tsDiff) < 5000)` to merge simultaneous SMS + notification alerts. **Note:** Two genuinely separate transactions with the exact same amount and type within 5 seconds are merged into one row, preserving the original `TransactionRepository` behavior.
+  3. Late categorization fills a row only while it is still `Uncategorized` and never overwrites a category the user already set.
+- **Offline Savings Warning Limitation:** When the phone is offline, queued raw captures cannot trigger the server-computed `savings_warning` SMS alert until `SyncWorker` successfully reaches `/api/ingest`.
 
 ---
 
