@@ -1,0 +1,145 @@
+"""Pydantic v2 request and response schemas for MoneyWise."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class HealthResponse(BaseModel):
+    """Health check response."""
+
+    status: str = "ok"
+    environment: str
+    database: str
+
+
+class BudgetSplitsSchema(BaseModel):
+    """50/30/20 allocation percentages."""
+
+    needs: int = Field(default=50, ge=0, le=100)
+    wants: int = Field(default=30, ge=0, le=100)
+    savings: int = Field(default=20, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def validate_total_100(self) -> "BudgetSplitsSchema":
+        """Ensure Needs + Wants + Savings equals 100%."""
+        if self.needs + self.wants + self.savings != 100:
+            raise ValueError("Budget splits must total 100%")
+        return self
+
+
+class ProfileSchema(BaseModel):
+    """User financial profile synced via /api/user/data."""
+
+    profession: str = "Salaried"
+    income: float = Field(ge=0)
+    budgetSplits: BudgetSplitsSchema = Field(default_factory=BudgetSplitsSchema)
+    bankingConnected: bool = False
+    smsConsent: bool = True
+
+
+class NotificationPreferencesSchema(BaseModel):
+    """Notification settings."""
+
+    overspend: bool = True
+    renewal: bool = True
+    goals: bool = True
+    phoneNumber: str = ""
+
+
+class PreferencesSchema(BaseModel):
+    """User UI and notification preferences."""
+
+    model_config = ConfigDict(extra="allow")
+
+    notifications: NotificationPreferencesSchema = Field(default_factory=NotificationPreferencesSchema)
+    darkMode: bool = True
+    showTooltips: bool = True
+    tourCompleted: bool = False
+    hideBalance: bool = False
+    warnedThresholds: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExpenseSchema(BaseModel):
+    """Transaction / expense payload matching original client contract."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str | None = None
+    amount: float = Field(gt=0)
+    bucket: str
+    category: str
+    date: str
+    note: str = ""
+    type: Literal["debit", "credit"] = "debit"
+    isRecurring: bool = False
+    isInvestment: bool = False
+    assetType: str = ""
+    bank: str | None = None
+    timestamp: int | None = None
+    dedupeKey: str | None = None
+
+
+class SubscriptionSchema(BaseModel):
+    """Subscription payload matching original client contract."""
+
+    id: str | None = None
+    name: str
+    cost: float = Field(gt=0)
+    billingDate: int = Field(ge=1, le=31)
+    lastUsedDate: str
+
+
+class GoalSchema(BaseModel):
+    """Savings goal payload matching original client contract."""
+
+    id: str | None = None
+    name: str
+    target: float = Field(gt=0)
+    linkedSplitPercent: int = Field(ge=1, le=100)
+    createdAt: str
+
+
+class UserDataPayload(BaseModel):
+    """Full user state contract preserved for /api/user/data."""
+
+    profile: ProfileSchema | None = None
+    expenses: list[ExpenseSchema] = Field(default_factory=list)
+    subscriptions: list[SubscriptionSchema] = Field(default_factory=list)
+    goals: list[GoalSchema] = Field(default_factory=list)
+    preferences: PreferencesSchema = Field(default_factory=PreferencesSchema)
+
+
+class RegisterRequest(BaseModel):
+    """User registration request."""
+
+    username: str = Field(min_length=1, max_length=64)
+    email: str = ""
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    """User login request."""
+
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class AuthResponse(BaseModel):
+    """JWT authentication response."""
+
+    success: bool = True
+    username: str
+    access_token: str
+    token_type: str = "bearer"
+
+
+class IngestRequest(BaseModel):
+    """Raw capture payload posted by the slim Android companion app."""
+
+    raw_text: str = Field(min_length=1)
+    source_type: Literal["sms", "notification"]
+    sender_or_package: str = Field(min_length=1)
+    timestamp: int
+    capture_id: str = Field(min_length=1, max_length=64)
+    category: str | None = None
