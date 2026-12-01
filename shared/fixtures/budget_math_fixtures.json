@@ -1,0 +1,182 @@
+{
+  "description": "Shared deterministic test fixtures used by both Python (pytest) and React Guest Mode (Vitest).",
+  "slider_normalization_cases": [
+    {
+      "name": "increase_needs_to_60",
+      "needs": 60,
+      "wants": 30,
+      "savings": 20,
+      "active_slider": "needs",
+      "expected": { "needs": 60, "wants": 24, "savings": 16 }
+    },
+    {
+      "name": "other_sliders_zero_splits_50_50",
+      "needs": 70,
+      "wants": 0,
+      "savings": 0,
+      "active_slider": "needs",
+      "expected": { "needs": 70, "wants": 15, "savings": 15 }
+    },
+    {
+      "name": "adjust_savings_to_40",
+      "needs": 50,
+      "wants": 30,
+      "savings": 40,
+      "active_slider": "savings",
+      "expected": { "needs": 38, "wants": 22, "savings": 40 }
+    }
+  ],
+  "unified_income_sample_case": {
+    "reference_date": "2026-12-10",
+    "profile": {
+      "profession": "Salaried",
+      "income": 80000,
+      "budgetSplits": { "needs": 50, "wants": 30, "savings": 20 }
+    },
+    "expenses": [
+      {
+        "id": "c1",
+        "amount": 10000,
+        "type": "credit",
+        "bucket": "Savings",
+        "category": "Other Income",
+        "date": "2026-12-03",
+        "note": "Freelance Credit"
+      },
+      {
+        "id": "n1",
+        "amount": 42000,
+        "type": "debit",
+        "bucket": "Needs",
+        "category": "Rent",
+        "date": "2026-12-02",
+        "note": "Rent + Groceries"
+      },
+      {
+        "id": "w1",
+        "amount": 24000,
+        "type": "debit",
+        "bucket": "Wants",
+        "category": "Shopping",
+        "date": "2026-12-05",
+        "note": "Lifestyle"
+      },
+      {
+        "id": "s1",
+        "amount": 16000,
+        "type": "debit",
+        "bucket": "Savings",
+        "category": "Mutual Funds",
+        "date": "2026-12-06",
+        "note": "Nifty 50 SIP",
+        "isInvestment": true,
+        "assetType": "Mutual Funds"
+      }
+    ],
+    "expected": {
+      "effectiveIncome": 90000,
+      "baseIncome": 80000,
+      "monthlyCredits": 10000,
+      "totalSpent": 66000,
+      "totalSaved": 16000,
+      "remaining": 8000,
+      "buckets": {
+        "Needs": { "targetLimit": 45000, "spent": 42000, "remaining": 3000, "actualSplitPct": 47 },
+        "Wants": { "targetLimit": 27000, "spent": 24000, "remaining": 3000, "actualSplitPct": 27 },
+        "Savings": { "targetLimit": 18000, "spent": 16000, "remaining": 2000, "actualSplitPct": 18 }
+      },
+      "auditScore": 98,
+      "auditStatus": "COMPLIANT",
+      "investedPercent": 18,
+      "projected5Yr": 1348849
+    }
+  },
+  "goal_progress_cases": [
+    {
+      "name": "emergency_fund_with_injection",
+      "reference_date": "2026-12-10",
+      "effective_income": 90000,
+      "savings_split": 20,
+      "goal": {
+        "id": "g1",
+        "name": "Emergency Fund",
+        "target": 150000,
+        "linkedSplitPercent": 50,
+        "createdAt": "2026-10-01"
+      },
+      "expenses": [
+        {
+          "id": "gi1",
+          "amount": 15000,
+          "type": "debit",
+          "bucket": "Savings",
+          "category": "Emergency Fund",
+          "date": "2026-11-15",
+          "note": "Goal Injection: Emergency Fund"
+        }
+      ],
+      "expected": {
+        "activeMonths": 3,
+        "monthlyRate": 9000,
+        "accumulated": 42000,
+        "percentComplete": 28,
+        "estimatedMonths": 12
+      }
+    }
+  ],
+  "audit_non_compliant_case": {
+    "reference_date": "2026-12-15",
+    "profile": {
+      "profession": "Salaried",
+      "income": 50000,
+      "budgetSplits": { "needs": 50, "wants": 30, "savings": 20 }
+    },
+    "expenses": [
+      { "id": "a1", "amount": 35000, "type": "debit", "bucket": "Needs", "category": "Rent", "date": "2026-12-01" },
+      { "id": "a2", "amount": 25000, "type": "debit", "bucket": "Wants", "category": "Shopping", "date": "2026-12-04" },
+      { "id": "a3", "amount": 2000, "type": "debit", "bucket": "Savings", "category": "PPF", "date": "2026-12-05" }
+    ],
+    "expected": {
+      "effectiveIncome": 50000,
+      "score": 52,
+      "status": "NON-COMPLIANT"
+    }
+  },
+  "subscription_merge_case": {
+    "reference_date": "2026-12-10",
+    "wants_budget": 27000,
+    "subscriptions": [
+      { "id": "sub1", "name": "Netflix", "cost": 649, "billingDate": 12, "lastUsedDate": "2026-12-08" },
+      { "id": "sub2", "name": "Hotstar", "cost": 299, "billingDate": 25, "lastUsedDate": "2026-10-01" }
+    ],
+    "expenses": [
+      {
+        "id": "exp_sub1",
+        "amount": 649,
+        "type": "debit",
+        "bucket": "Wants",
+        "category": "OTT Subscriptions",
+        "date": "2026-12-12",
+        "note": "Subscription: Netflix",
+        "isRecurring": true
+      },
+      {
+        "id": "exp_sub2",
+        "amount": 119,
+        "type": "debit",
+        "bucket": "Wants",
+        "category": "OTT Subscriptions",
+        "date": "2026-12-05",
+        "note": "AutoSMS: Spotify",
+        "isRecurring": true
+      }
+    ],
+    "expected": {
+      "count": 3,
+      "monthlyDrain": 1067,
+      "forgottenCount": 1,
+      "nextRenewalName": "Netflix",
+      "nextRenewalDaysLeft": 2
+    }
+  }
+}

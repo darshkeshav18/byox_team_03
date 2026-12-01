@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.services.constants import INVESTMENT_ASSET_TYPES
+
 
 class HealthResponse(BaseModel):
     """Health check response."""
@@ -78,6 +80,15 @@ class ExpenseSchema(BaseModel):
     bank: str | None = None
     timestamp: int | None = None
     dedupeKey: str | None = None
+
+    @model_validator(mode="after")
+    def validate_asset_type(self) -> "ExpenseSchema":
+        """Reject unknown asset types when marking a transaction as an investment."""
+        if self.isInvestment or self.assetType:
+            if self.assetType not in INVESTMENT_ASSET_TYPES:
+                allowed = ", ".join(INVESTMENT_ASSET_TYPES)
+                raise ValueError(f"Unknown investment assetType '{self.assetType}'. Must be one of: {allowed}")
+        return self
 
 
 class InvestmentHoldingSchema(BaseModel):
