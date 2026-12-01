@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     backend_port: int = 8000
     database_url: str = "sqlite:///./moneywise.db"
+    jwt_secret_key: str = "dev-only-insecure-secret-change-in-env"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 10080  # 7 days
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(

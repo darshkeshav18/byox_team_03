@@ -80,6 +80,15 @@ class ExpenseSchema(BaseModel):
     dedupeKey: str | None = None
 
 
+class InvestmentHoldingSchema(BaseModel):
+    """Aggregated investment holding shape matching client getInvestmentHoldings()."""
+
+    name: str
+    type: str
+    amount: float
+    lastDate: str
+
+
 class SubscriptionSchema(BaseModel):
     """Subscription payload matching original client contract."""
 
@@ -105,24 +114,32 @@ class UserDataPayload(BaseModel):
 
     profile: ProfileSchema | None = None
     expenses: list[ExpenseSchema] = Field(default_factory=list)
+    investments: list[InvestmentHoldingSchema] = Field(default_factory=list)
     subscriptions: list[SubscriptionSchema] = Field(default_factory=list)
     goals: list[GoalSchema] = Field(default_factory=list)
     preferences: PreferencesSchema = Field(default_factory=PreferencesSchema)
 
 
+class UserDataSyncResponse(BaseModel):
+    """Response for POST /api/user/data."""
+
+    success: bool = True
+    message: str = "Finance data synced successfully"
+
+
 class RegisterRequest(BaseModel):
     """User registration request."""
 
-    username: str = Field(min_length=1, max_length=64)
+    username: str = ""
     email: str = ""
-    password: str = Field(min_length=8, max_length=128)
+    password: str = ""
 
 
 class LoginRequest(BaseModel):
     """User login request."""
 
-    username: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=1, max_length=128)
+    username: str = ""
+    password: str = ""
 
 
 class AuthResponse(BaseModel):
@@ -132,6 +149,25 @@ class AuthResponse(BaseModel):
     username: str
     access_token: str
     token_type: str = "bearer"
+
+
+class SingleTransactionRequest(BaseModel):
+    """Legacy/direct single transaction add request matching POST /api/transaction/add."""
+
+    amount: float | None = None
+    type: str = ""
+    category: str | None = None
+    reason: str | None = None
+    bank: str | None = None
+    timestamp: int | None = None
+
+
+class SingleTransactionResponse(BaseModel):
+    """Response for POST /api/transaction/add."""
+
+    success: bool = True
+    message: str
+    expense: ExpenseSchema
 
 
 class IngestRequest(BaseModel):

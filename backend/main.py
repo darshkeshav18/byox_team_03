@@ -2,13 +2,16 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.database import get_db, get_settings, init_db
+from backend.routers import auth, transactions, user_data
 from backend.schemas import HealthResponse
+from backend.security import ApiError
 
 settings = get_settings()
 
@@ -34,6 +37,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(ApiError)
+async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
+    """Return {'error': message} payloads matching the original Express API contract."""
+    return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
+
+
+app.include_router(auth.router)
+app.include_router(user_data.router)
+app.include_router(transactions.router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
