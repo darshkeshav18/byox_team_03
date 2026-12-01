@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.database import get_db, get_settings, init_db
-from backend.routers import auth, transactions, user_data
+from backend.routers import auth, budgets, goals, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 
@@ -48,6 +48,10 @@ async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
 app.include_router(auth.router)
 app.include_router(user_data.router)
 app.include_router(transactions.router)
+app.include_router(budgets.meta_router)
+app.include_router(budgets.budgets_router)
+app.include_router(goals.router)
+app.include_router(subscriptions.router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
