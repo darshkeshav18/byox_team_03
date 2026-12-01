@@ -1,0 +1,40 @@
+# Architecture & Implementation Decisions (`docs/DECISIONS.md`)
+
+This log records every technical assumption or conservative choice made during the MoneyWise rewrite (`byox_team_03`), alongside the rationale and rejected alternative(s).
+
+---
+
+## Frontend Decisions (Phases 6a–6c)
+
+### 1. Local Offline Typography (`@fontsource/inter` & `@fontsource/outfit`)
+- **Decision:** Bundle `@fontsource/inter@5.3.0` (`latin-400`, `500`, `600`, `700`) and `@fontsource/outfit@5.3.0` (`latin-600`, `700`, `800`) locally via npm with `font-display: swap` and system fallback stack (`system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`) in `frontend/src/styles/fonts.css`.
+- **Reason:** Scan of original `Money_wise/style.css`, `index.html`, `admin.html`, and `app.js` showed `300` weight is never used anywhere in the app (`Inter` uses `400/500/600/700`, `Outfit` uses `600/700/800`), while `@import url('https://fonts.googleapis.com/...')` violated offline / zero-CDN constraints. Importing only used Latin weights preserves 100% offline rendering and exact original typography metrics without dead weight bloat.
+- **Alternative Rejected:** Keeping external Google Fonts CDN (breaks offline Android WebView & fails zero-CDN rule), importing full multi-script / unused `100-900` italic bundles (unnecessary asset bloat), or relying solely on system sans-serif fallback (produced ~15–20px card height drift vs original).
+
+### 2. Icon Sizing & Dormant `<i>` CSS Selectors (`lucide-react@0.468.0`)
+- **Decision:** Remove dormant `.selector svg` size/stroke-width overrides added in Phase 6a from `frontend/src/styles/style.css` and match the **actual browser-measured** dimensions of the original app in Chromium (`24×24`, `stroke-width: 2px` everywhere except explicit inline widths `16px`/`14px`/`12px`/`10px`/`36px`). Retain color/cursor/flex-shrink SVG rules (`.user-type-btn svg`, `.widget-food svg`, `.toast svg`, `.balance-card-header svg`).
+- **Reason:** In the original app, `lucide.createIcons()` replaces `<i data-lucide="...">` with `<svg>`. Consequently, original CSS rules targeting `.sidebar-link i`, `.btn-table i`, `.mobile-nav-item i`, `.user-type-btn i`, and `.empty-state i` did not match the rendered `<svg>` elements in Chromium, leaving every standard button/nav/action icon at Lucide's `24×24`, `2px` stroke default. Measuring in headless Chromium exposed that `18px`/`20px` guesses shrunk the React sidebar and header icons relative to the original.
+- **Alternative Rejected:** Keeping `size={18}`/`size={20}` approximations in JSX (caused sidebar nav, footer theme toggle, logout button, and header icons to look smaller than the original).
+
+### 3. Pathname Switch vs. `react-router-dom`
+- **Decision:** Use a lightweight `window.location.pathname` state switch + `popstate` listener in `frontend/src/App.jsx`, normalizing `/admin.html` to `/admin` via `window.history.replaceState`.
+- **Reason:** MoneyWise uses only two URL paths (`/` tabbed SPA and `/admin`). Avoiding `react-router-dom` preserves minimal dependencies while keeping URL refresh and back/forward behavior clean.
+- **Alternative Rejected:** Adding `react-router-dom` (~20 kB+ extra dependency for two routes).
+
+### 4. Merged Subscription Renewal Alerts & Dynamic Wants Budget Percentage (Phase 6b)
+- **Decision:** Render the live computed `% of Wants budget` in `SubscriptionsTab` and evaluate `upcomingWithin3Days` renewal banners over merged subscriptions (both explicit `subscriptions` and `Ledger Auto` recurring items detected in `budgetMath.js`).
+- **Reason:** Original `index.html` left `"0% of Wants budget"` static in the DOM while `computeSubscriptionsSummary` already computes the true ratio, and surfacing all upcoming recurring renewals prevents silent missed due-date warnings. Documented visually in Phase 6b parity review.
+- **Alternative Rejected:** Hardcoding `0% of Wants budget` to mimic an accidental bug in `Money_wise/index.html:690`.
+
+### 5. Monthly Audit Export (`dl_token` + Browser Print-to-PDF)
+- **Decision:** Keep all three export paths cleanly accessible in `ReportTab.jsx`: authenticated `Export PDF` and `Export PPTX` mint a short-lived (60s) single-purpose `dl_token` via `POST /api/report/token` and open `${window.location.origin}/api/report/{pdf|pptx}?dl_token=...`; `Print / Save PDF` invokes `window.print()` under `@media print` (with `#alerts-banner-container` also hidden during print) so offline / Guest users always have a local PDF option.
+- **Reason:** Preserves Android WebView `DownloadManager` compatibility via absolute tokenized URLs without putting the primary login JWT into URL query strings or requiring server access for offline Guest Mode printing.
+- **Alternative Rejected:** Embedding long-lived login JWTs in URLs or calling `html2pdf.js` CDN.
+
+---
+
+## Backend Decisions (Phases 1–5 Summary)
+- **Unified Income (`effective_income`):** `baseIncome + monthlyCredits` applied uniformly across Dashboard, thresholds, charts, Goals, Investments (`12%` CAGR projections), PDF/PPTX, and vitest/pytest fixtures.
+- **Canonical Asset Types:** `INVESTMENT_ASSET_TYPES` served from `GET /api/meta/constants` and validated on write (`"Fixed Deposits"`, `"PPF / EPF"`, `"Real Estate"`, etc.) replacing mixed singular/plural variants in original HTML.
+- **Two-Stage Dedupe (`/api/ingest`):** Exact `UNIQUE(user_id, capture_id)` idempotency + `capture_aliases` table wrapping a 5-second capture-timestamp dedupe window.
+- **Admin RBAC (`require_admin`):** DB-backed `is_admin` checked on every request; `totalUsers` includes admins while aggregates (`avgIncome`, `totalExpenses`, `totalSavings`, `professionSplit`, `topCategories`) cover non-admin accounts only.
