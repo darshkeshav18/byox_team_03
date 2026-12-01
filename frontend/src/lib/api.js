@@ -98,3 +98,7 @@ export function buildAbsoluteReportUrl(kind, dlToken) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   return `${origin}${API_BASE}/api/report/${kind}?dl_token=${encodeURIComponent(dlToken)}`;
 }
+
+export function fetchAdminAnalytics(token) {
+  return requestJson('/api/admin/analytics', { method: 'GET' }, token);
+}

@@ -16,6 +16,7 @@ import {
   formatNumber,
   getCurrentMonthExpenses,
 } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
 export default function DashboardTab({
   profile,
@@ -25,6 +26,8 @@ export default function DashboardTab({
   onRefresh,
   onQuickAction,
   onViewAllTransactions,
+  activeTourStep,
+  onDismissTourStep,
 }) {
   const containerRef = useRef(null);
   const touchStartY = useRef(0);
@@ -90,7 +93,7 @@ export default function DashboardTab({
 
       {/* Balance & Summary Metrics */}
       <div className="dashboard-top-grid">
-        <div className="card grand-balance-card">
+        <div className="card grand-balance-card has-tour-tooltip">
           <div className="balance-card-header">
             <span>Available Balance</span>
             <span
@@ -118,6 +121,7 @@ export default function DashboardTab({
               <Plus style={{ width: '14px' }} /> Add Money
             </button>
           </div>
+          <TourTooltip step={1} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
         </div>
 
         <div className="metrics-side-grid" style={{ gridTemplateRows: 'repeat(3, 1fr)', height: '100%' }}>
@@ -209,7 +213,7 @@ export default function DashboardTab({
               : 'progress-bar';
 
           return (
-            <div key={b} className={`card bucket-card bucket-${lower}`}>
+            <div key={b} className={`card bucket-card bucket-${lower}${b === 'Needs' ? ' has-tour-tooltip' : ''}`}>
               <div className="bucket-header">
                 <div className="bucket-title-group">
                   <h3>{b}</h3>
@@ -252,6 +256,9 @@ export default function DashboardTab({
                   </span>
                 )}
               </div>
+              {b === 'Needs' && (
+                <TourTooltip step={2} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
+              )}
             </div>
           );
         })}

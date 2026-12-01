@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Compass, Edit3, Plus, Trash2 } from 'lucide-react';
 import { computeGoalProgress, effectiveIncome, formatNumber } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
 export default function GoalsTab({
   profile,
@@ -10,6 +11,8 @@ export default function GoalsTab({
   onOpenEditGoalModal,
   onDeleteGoal,
   onAddGoalContribution,
+  activeTourStep,
+  onDismissTourStep,
 }) {
   const goalCards = useMemo(() => {
     const effInc = effectiveIncome(profile?.income || 0, expenses);
@@ -30,6 +33,8 @@ export default function GoalsTab({
             Estimated dates assume default monthly SIP rates.
           </p>
         </div>
+
+        <TourTooltip step={5} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
 
         <button type="button" className="btn btn-primary" onClick={onOpenAddGoalModal}>
           <Plus style={{ width: '16px' }} /> Create Savings Goal

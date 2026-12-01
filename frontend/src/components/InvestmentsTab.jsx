@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
 import { LineChart, Plus, TrendingUp } from 'lucide-react';
 import { computeInvestmentSummary, formatDate, formatNumber } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
 export default function InvestmentsTab({
   profile,
@@ -10,6 +11,8 @@ export default function InvestmentsTab({
   darkMode,
   onAddInvestment,
   onDeleteAssetHolding,
+  activeTourStep,
+  onDismissTourStep,
 }) {
   const todayStr = new Date().toISOString().split('T')[0];
   const [name, setName] = useState('');
@@ -163,7 +166,8 @@ export default function InvestmentsTab({
           </div>
         </div>
 
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div className="card has-tour-tooltip" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <TourTooltip step={6} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--color-warning)' }}>
             <TrendingUp />
             <h3 style={{ fontSize: '1.25rem' }}>Log Investment Asset</h3>

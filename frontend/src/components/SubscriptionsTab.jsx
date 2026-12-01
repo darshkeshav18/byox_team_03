@@ -7,6 +7,7 @@ import {
   formatNumber,
   ordinalSuffixOf,
 } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
 function getBrandStyle(name) {
   const nl = String(name || '').toLowerCase();
@@ -28,6 +29,8 @@ export default function SubscriptionsTab({
   onEditLedgerExpense,
   onDeleteLedgerExpense,
   onLogSubActivity,
+  activeTourStep,
+  onDismissTourStep,
 }) {
   const wantsBudget = useMemo(() => {
     const inc = effectiveIncome(profile?.income || 0, expenses);
@@ -51,6 +54,7 @@ export default function SubscriptionsTab({
           <span className="metric-subtext" id="sub-stat-percentage">
             {summary.wantsBudgetPercent}% of Wants budget
           </span>
+          <TourTooltip step={4} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
         </div>
 
         <div className="card metric-card" style={{ borderTop: '3px solid var(--color-warning)' }}>

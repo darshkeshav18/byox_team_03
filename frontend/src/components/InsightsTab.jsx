@@ -9,8 +9,9 @@ import {
   getFoodDeliveryStats,
   getMoMHistory,
 } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
-export default function InsightsTab({ profile, expenses, darkMode }) {
+export default function InsightsTab({ profile, expenses, darkMode, activeTourStep, onDismissTourStep }) {
   const allocCanvasRef = useRef(null);
   const subcatCanvasRef = useRef(null);
   const momCanvasRef = useRef(null);
@@ -223,6 +224,7 @@ export default function InsightsTab({ profile, expenses, darkMode }) {
 
       <div className="insights-charts-grid">
         <div className="card chart-card has-tour-tooltip">
+          <TourTooltip step={7} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
           <h3>Actual vs Target Allocation</h3>
           <div className="chart-container">
             <canvas ref={allocCanvasRef} id="chart-allocation" />

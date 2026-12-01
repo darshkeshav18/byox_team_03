@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AddIncomeModal from './components/AddIncomeModal.jsx';
+import AdminPage from './components/AdminPage.jsx';
 import AlertsDeck from './components/AlertsDeck.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
@@ -15,10 +16,12 @@ import MobileNavBar from './components/MobileNavBar.jsx';
 import OnboardingScreen from './components/OnboardingScreen.jsx';
 import PromptDialog from './components/PromptDialog.jsx';
 import ReportTab from './components/ReportTab.jsx';
+import SettingsTab from './components/SettingsTab.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import SubscriptionModal from './components/SubscriptionModal.jsx';
 import SubscriptionsTab from './components/SubscriptionsTab.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
+import { TOUR_STEPS_META } from './components/TourTooltip.jsx';
 import UncategorizedModal from './components/UncategorizedModal.jsx';
 import {
   notifyLoginSuccess,
@@ -108,6 +111,8 @@ export default function App() {
   const confirmResolveRef = useRef(null);
   const [promptState, setPromptState] = useState(null);
   const promptResolveRef = useRef(null);
+  const [tourStep, setTourStep] = useState(null);
+  const tourBootstrappedRef = useRef(false);
 
   const lastNotifiedTxnIdRef = useRef(
     typeof window !== 'undefined' ? localStorage.getItem('mw_last_notified_txn_id') || '' : '',
@@ -170,7 +175,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user?.isGuest) return;
+    if (!user?.loggedIn || user?.isGuest) return;
     fetchMetaConstants()
       .then((meta) => {
         if (Array.isArray(meta?.assetTypes) && meta.assetTypes.length > 0) {
@@ -180,7 +185,31 @@ export default function App() {
       .catch(() => {
         // Fallback to local constants
       });
-  }, [user?.isGuest]);
+  }, [user?.loggedIn, user?.isGuest]);
+
+  // Keep body tour classes synchronized with user preferences and active tour state
+  useEffect(() => {
+    const showTooltips = preferences?.showTooltips !== false;
+    document.body.classList.toggle('show-tour-tooltips', showTooltips);
+    document.body.classList.toggle('tour-active', tourStep !== null);
+  }, [preferences?.showTooltips, tourStep]);
+
+  // Auto-launch step 1 of 9-step walkthrough once user has an active profile and hasn't completed tour
+  useEffect(() => {
+    if (!user?.loggedIn || !profile || pathname === '/admin') {
+      tourBootstrappedRef.current = false;
+      setTourStep(null);
+      return;
+    }
+    const showTooltips = preferences?.showTooltips !== false;
+    const tourCompleted = preferences?.tourCompleted === true;
+    if (showTooltips && !tourCompleted && !tourBootstrappedRef.current) {
+      tourBootstrappedRef.current = true;
+      setTourStep(1);
+    } else if (!showTooltips || tourCompleted) {
+      setTourStep(null);
+    }
+  }, [user?.loggedIn, profile, pathname, preferences?.showTooltips, preferences?.tourCompleted]);
 
   const persistLocal = useCallback((nextState) => {
     if (nextState.user !== undefined) localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(nextState.user));
@@ -682,31 +711,127 @@ export default function App() {
     showToast(`Transaction categorized as ${bucket}`, 'success');
   };
 
-  // Admin route placeholder (full AdminPage lands in Phase 6c)
+  // Phase 6c Tour & Settings handlers
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    setSidebarOpen(false);
+    if (tourStep !== null && preferences?.showTooltips !== false && preferences?.tourCompleted !== true) {
+      const tabToStep = {
+        dashboard: tourStep === 2 ? 2 : 1,
+        expenses: 3,
+        subscriptions: 4,
+        goals: 5,
+        investments: 6,
+        insights: 7,
+        report: 8,
+        settings: 9,
+      };
+      if (tabToStep[tabId]) setTourStep(tabToStep[tabId]);
+    }
+  };
+
+  const handleDismissTourStep = async (step) => {
+    if (step >= 1 && step < 9) {
+      const nextStep = step + 1;
+      const nextTab = TOUR_STEPS_META[nextStep]?.tab;
+      if (nextTab && nextTab !== activeTab) setActiveTab(nextTab);
+      setTourStep(nextStep);
+    } else {
+      setTourStep(null);
+      setActiveTab('dashboard');
+      await commitFinanceData({ nextPreferences: { ...preferences, tourCompleted: true } });
+      showToast('Onboarding walkthrough completed!', 'success');
+    }
+  };
+
+  const handleSaveSettingsSplits = async (newIncome, newSplits) => {
+    const updatedProfile = { ...profile, income: newIncome, budgetSplits: newSplits };
+    await commitFinanceData({ nextProfile: updatedProfile });
+    showToast('Personal budget limits re-allocated', 'success');
+  };
+
+  const handleSaveNotificationPrefs = async (nextNotifs) => {
+    const nextPrefs = { ...preferences, notifications: nextNotifs };
+    await commitFinanceData({ nextPreferences: nextPrefs });
+    showToast('Alert preferences saved', 'success');
+  };
+
+  const handleToggleSmsConsent = async (checked) => {
+    const updatedProfile = { ...profile, smsConsent: checked };
+    await commitFinanceData({ nextProfile: updatedProfile });
+    showToast(
+      checked ? 'Auto SMS transaction scanning enabled' : 'SMS permission scanning disabled',
+      checked ? 'info' : 'warning',
+    );
+  };
+
+  const handleToggleTooltips = async (enabled) => {
+    if (enabled) {
+      const nextPrefs = { ...preferences, showTooltips: true, tourCompleted: false };
+      tourBootstrappedRef.current = true;
+      await commitFinanceData({ nextPreferences: nextPrefs });
+      setActiveTab('dashboard');
+      setTourStep(1);
+      showToast('Walkthrough tooltips enabled. Starting demo tour!', 'info');
+    } else {
+      const nextPrefs = { ...preferences, showTooltips: false };
+      setTourStep(null);
+      await commitFinanceData({ nextPreferences: nextPrefs });
+      showToast('Walkthrough tooltips disabled', 'info');
+    }
+  };
+
+  const handleResetAllData = async () => {
+    const confirmed = await askConfirm(
+      'Reset Database',
+      'CAUTION: This will permanently delete ALL registration data and history. Proceed?',
+      'Clear All Data',
+    );
+    if (!confirmed) return;
+
+    if (!user?.isGuest && token) {
+      try {
+        await syncUserData(token, {
+          profile: null,
+          expenses: [],
+          subscriptions: [],
+          goals: [],
+          preferences: DEFAULT_PREFS,
+        });
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+
+    notifyLogout();
+    clearSessionStorage();
+    localStorage.removeItem('mw_last_notified_txn_id');
+    setToken('');
+    setUser({ loggedIn: false, username: '', isGuest: false });
+    setProfile(null);
+    setExpenses([]);
+    setSubscriptions([]);
+    setGoals([]);
+    setPreferences(DEFAULT_PREFS);
+    setTourStep(null);
+    setActiveTab('dashboard');
+    showToast('All local ledger data cleared', 'warning');
+  };
+
   if (pathname === '/admin') {
     return (
       <>
-        <div className="auth-card" style={{ margin: 'auto' }}>
-          <div className="auth-brand">
-            <div className="brand-icon">MW</div>
-            <h2>Admin Console</h2>
-          </div>
-          <p className="auth-tagline">
-            Full Admin Console (Sign-in / Access Check / Analytics) arrives in Phase 6c.
-          </p>
-          <a
-            href="/"
-            className="btn btn-secondary"
-            style={{ width: '100%' }}
-            onClick={(e) => {
-              e.preventDefault();
-              window.history.pushState(null, '', '/');
-              setPathname('/');
-            }}
-          >
-            Back to App
-          </a>
-        </div>
+        <AdminPage
+          token={token}
+          user={user}
+          onTokenChange={setToken}
+          onUserChange={setUser}
+          onBackToApp={() => {
+            window.history.pushState(null, '', '/');
+            setPathname('/');
+          }}
+          onShowToast={showToast}
+        />
         <ToastContainer toasts={toasts} />
       </>
     );
@@ -754,10 +879,7 @@ export default function App() {
       <div id="app-container" data-asset-types-count={assetTypes.length}>
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setActiveTab(tab);
-            setSidebarOpen(false);
-          }}
+          onSelectTab={handleSelectTab}
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           username={user.username}
@@ -771,10 +893,10 @@ export default function App() {
           onOpenSidebar={() => setSidebarOpen(true)}
           onBellClick={() => showToast('No new notifications', 'info')}
           username={user.username}
-          onOpenSettings={() => setActiveTab('settings')}
+          onOpenSettings={() => handleSelectTab('settings')}
         />
 
-        <MobileNavBar activeTab={activeTab} onSelectTab={setActiveTab} />
+        <MobileNavBar activeTab={activeTab} onSelectTab={handleSelectTab} />
 
         <main>
           <div className="viewport-sub-header">
@@ -803,13 +925,15 @@ export default function App() {
               onToggleBalanceVisibility={handleToggleBalanceVisibility}
               onRefresh={refreshFromBackend}
               onQuickAction={(kind) => {
-                if (kind === 'insights') setActiveTab('insights');
+                if (kind === 'insights') handleSelectTab('insights');
                 else if (kind === 'income') setAddIncomeOpen(true);
                 else if (kind === 'expense') setExpenseModalState({ open: true, item: null });
                 else if (kind === 'subscription') setSubModalState({ open: true, item: null });
                 else if (kind === 'goal') setGoalModalState({ open: true, item: null });
               }}
-              onViewAllTransactions={() => setActiveTab('expenses')}
+              onViewAllTransactions={() => handleSelectTab('expenses')}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -818,6 +942,8 @@ export default function App() {
               expenses={expenses}
               onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
               onDeleteExpense={handleDeleteExpense}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -831,11 +957,13 @@ export default function App() {
               onDeleteSub={handleDeleteSubscription}
               onEditLedgerExpense={(id) => {
                 const exp = expenses.find((x) => x.id === id);
-                setActiveTab('expenses');
+                handleSelectTab('expenses');
                 if (exp) setExpenseModalState({ open: true, item: exp });
               }}
               onDeleteLedgerExpense={handleDeleteLedgerExpenseFromSub}
               onLogSubActivity={handleLogSubActivity}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -848,6 +976,8 @@ export default function App() {
               onOpenEditGoalModal={(item) => setGoalModalState({ open: true, item })}
               onDeleteGoal={handleDeleteGoal}
               onAddGoalContribution={handleAddGoalContribution}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -859,6 +989,8 @@ export default function App() {
               darkMode={preferences?.darkMode !== false}
               onAddInvestment={handleAddInvestment}
               onDeleteAssetHolding={handleDeleteAssetHolding}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -867,6 +999,8 @@ export default function App() {
               profile={profile}
               expenses={expenses}
               darkMode={preferences?.darkMode !== false}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
@@ -877,24 +1011,24 @@ export default function App() {
               user={user}
               token={token}
               onShowToast={showToast}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
             />
           )}
 
           {activeTab === 'settings' && (
-            <div className="card" style={{ padding: '2rem', textAlign: 'center' }}>
-              <h3>{TAB_TITLES.settings}</h3>
-              <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                System Settings controls &amp; 9-step tour arrive in Phase 6c.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ marginTop: '1rem' }}
-                onClick={() => setActiveTab('dashboard')}
-              >
-                Back to Dashboard
-              </button>
-            </div>
+            <SettingsTab
+              profile={profile}
+              preferences={preferences}
+              activeTourStep={tourStep}
+              onDismissTourStep={handleDismissTourStep}
+              onSaveSplits={handleSaveSettingsSplits}
+              onSavePreferences={handleSaveNotificationPrefs}
+              onToggleSmsConsent={handleToggleSmsConsent}
+              onToggleTooltips={handleToggleTooltips}
+              onResetAllData={handleResetAllData}
+              onShowToast={showToast}
+            />
           )}
         </main>
       </div>

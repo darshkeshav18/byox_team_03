@@ -2,8 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { Award, Download, Presentation, Printer } from 'lucide-react';
 import { buildAbsoluteReportUrl, issueReportDownloadToken } from '../lib/api.js';
 import { computeMonthlyAudit, formatNumber } from '../lib/budgetMath.js';
+import TourTooltip from './TourTooltip.jsx';
 
-export default function ReportTab({ profile, expenses, user, token, onShowToast }) {
+export default function ReportTab({
+  profile,
+  expenses,
+  user,
+  token,
+  onShowToast,
+  activeTourStep,
+  onDismissTourStep,
+}) {
   const [downloadingKind, setDownloadingKind] = useState('');
 
   const audit = useMemo(() => computeMonthlyAudit(profile, expenses), [profile, expenses]);
@@ -84,6 +93,7 @@ export default function ReportTab({ profile, expenses, user, token, onShowToast 
       </div>
 
       <div className="report-frame has-tour-tooltip" id="monthly-report-frame">
+        <TourTooltip step={8} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
         <div className="report-header">
           <div>
             <h2 style={{ fontSize: '1.75rem', color: 'var(--text-primary)', marginBottom: '0.25rem' }}>

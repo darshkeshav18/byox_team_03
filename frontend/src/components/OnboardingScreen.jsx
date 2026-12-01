@@ -12,6 +12,8 @@ import {
   Store,
 } from 'lucide-react';
 import { normalizeSplits } from '../lib/budgetMath.js';
+import AccountAggregatorModal from './AccountAggregatorModal.jsx';
+import StatementUploadModal from './StatementUploadModal.jsx';
 
 const PROFESSIONS = [
   { type: 'Salaried', icon: Briefcase },
@@ -28,6 +30,8 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
   const [income, setIncome] = useState('');
   const [splits, setSplits] = useState({ needs: 50, wants: 30, savings: 20 });
   const [smsConsent, setSmsConsent] = useState(true);
+  const [aaOpen, setAaOpen] = useState(false);
+  const [statementOpen, setStatementOpen] = useState(false);
 
   const handleSliderChange = (key, rawVal) => {
     const val = parseInt(rawVal, 10) || 0;
@@ -274,13 +278,7 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                 Link Bank Statement Balance
               </label>
 
-              <div
-                className="card bank-link-card"
-                onClick={() => {
-                  finishOnboarding(true);
-                  onShowToast('Consent Verified. Banking records linked!', 'success');
-                }}
-              >
+              <div className="card bank-link-card" onClick={() => setAaOpen(true)}>
                 <div className="bank-link-icon">
                   <ShieldCheck size={24} style={{ color: 'var(--color-success)' }} />
                 </div>
@@ -291,13 +289,7 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                 <div className="bank-link-badge success">Auto</div>
               </div>
 
-              <div
-                className="card bank-link-card"
-                onClick={() => {
-                  onShowToast('Statement upload modal arrives in Phase 6c — completing manual setup.', 'info');
-                  finishOnboarding(false);
-                }}
-              >
+              <div className="card bank-link-card" onClick={() => setStatementOpen(true)}>
                 <div className="bank-link-icon">
                   <FileUp size={24} style={{ color: 'var(--color-accent)' }} />
                 </div>
@@ -333,6 +325,26 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
           </div>
         )}
       </div>
+
+      <AccountAggregatorModal
+        isOpen={aaOpen}
+        onClose={() => setAaOpen(false)}
+        onShowToast={onShowToast}
+        onVerified={() => {
+          setAaOpen(false);
+          finishOnboarding(true);
+        }}
+      />
+
+      <StatementUploadModal
+        isOpen={statementOpen}
+        onClose={() => setStatementOpen(false)}
+        onShowToast={onShowToast}
+        onParsed={() => {
+          setStatementOpen(false);
+          finishOnboarding(true);
+        }}
+      />
     </div>
   );
 }

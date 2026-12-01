@@ -14,7 +14,8 @@ import {
   getMoMHistory,
   normalizeSplits,
 } from '../budgetMath.js';
-import { buildAbsoluteReportUrl } from '../api.js';
+import { buildAbsoluteReportUrl, fetchAdminAnalytics } from '../api.js';
+import { TOUR_STEPS_META } from '../../components/TourTooltip.jsx';
 import {
   isAndroidWebView,
   notifyLoginSuccess,
@@ -189,5 +190,35 @@ describe('Phase 6b analytics, threshold alerts, and report URLs', () => {
     expect(buildAbsoluteReportUrl('pptx', 'tok_xyz')).toBe(
       'https://moneywise.example.com/api/report/pptx?dl_token=tok_xyz',
     );
+  });
+});
+
+describe('Phase 6c walkthrough tour & admin API helper', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('defines all 9 sequential walkthrough tour steps', () => {
+    expect(Object.keys(TOUR_STEPS_META).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(TOUR_STEPS_META[6].tab).toBe('investments');
+    expect(TOUR_STEPS_META[9].tab).toBe('settings');
+  });
+
+  it('sends Bearer JWT to /api/admin/analytics and preserves HTTP error status on 403', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: async () => JSON.stringify({ error: 'Admin access required' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchAdminAnalytics('jwt_regular')).rejects.toMatchObject({
+      message: 'Admin access required',
+      status: 403,
+    });
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin/analytics', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer jwt_regular' },
+    });
   });
 });

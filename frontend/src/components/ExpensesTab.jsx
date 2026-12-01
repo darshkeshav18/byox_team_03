@@ -2,8 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
+import TourTooltip from './TourTooltip.jsx';
 
-export default function ExpensesTab({ expenses, onOpenExpenseModal, onDeleteExpense }) {
+export default function ExpensesTab({
+  expenses,
+  onOpenExpenseModal,
+  onDeleteExpense,
+  activeTourStep,
+  onDismissTourStep,
+}) {
   const [filterType, setFilterType] = useState('all');
   const [filterBucket, setFilterBucket] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
@@ -65,6 +72,7 @@ export default function ExpensesTab({ expenses, onOpenExpenseModal, onDeleteExpe
               Manage transaction items, edit records, and map category labels.
             </p>
           </div>
+          <TourTooltip step={3} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
 
           <div className="ledger-controls">
             <button type="button" className="btn btn-primary" onClick={() => onOpenExpenseModal(null)}>
