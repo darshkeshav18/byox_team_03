@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "dev-only-insecure-secret-change-in-env"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 10080  # 7 days
+    admin_usernames: str = ""
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(
@@ -29,6 +30,11 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """Return configured CORS origins as a stripped list."""
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def admin_username_list(self) -> list[str]:
+        """Return configured ADMIN_USERNAMES in lowercase for startup sync."""
+        return [u.strip().lower() for u in self.admin_usernames.split(",") if u.strip()]
 
 
 @lru_cache

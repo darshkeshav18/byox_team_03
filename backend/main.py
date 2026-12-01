@@ -8,8 +8,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from backend.database import get_db, get_settings, init_db
-from backend.routers import auth, budgets, goals, ingest, subscriptions, transactions, user_data
+from backend.cli import sync_admin_usernames
+from backend.database import SessionLocal, get_db, get_settings, init_db
+from backend.routers import admin, auth, budgets, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 
@@ -18,8 +19,10 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize relational tables on application startup."""
+    """Initialize relational tables and sync ADMIN_USERNAMES for existing users on startup."""
     init_db()
+    with SessionLocal() as db:
+        sync_admin_usernames(db)
     yield
 
 
@@ -53,6 +56,8 @@ app.include_router(budgets.budgets_router)
 app.include_router(goals.router)
 app.include_router(subscriptions.router)
 app.include_router(ingest.router)
+app.include_router(reports.router)
+app.include_router(admin.router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])
