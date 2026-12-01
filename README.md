@@ -2,7 +2,7 @@
 
 A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/20 budget engine** (*Needs / Wants / Savings*) — migrating the original Node/Express + Vanilla JS application to **Python (FastAPI + SQLAlchemy + Pydantic)**, **React (Vite)**, **Docker**, and a slimmed **Kotlin Android capture companion**.
 
-> **Current Status:** Phases 1–5 & **Phase 6a–6b** complete (FastAPI backend + React/Vite app with bundled local Inter/Outfit fonts, Dashboard, Transactions, Subscriptions, Goals, Investments, Spend Analytics via `chart.js`, Monthly Audit PDF/PPTX `dl_token` & print export, and Uncategorized Spend resolver). Settings, remaining modals, 9-step tour, Guest Mode, `/admin` Console, Kotlin slimming, and Docker follow in Phases 6c–8.
+> **Current Status:** Phases 1–6 (**Backend + Complete React/Vite Frontend**) complete: offline bundled `@fontsource/inter` & `@fontsource/outfit`, all 8 workspace tabs, `chart.js` analytics, PDF/PPTX `dl_token` & print reports, 9-step tour, offline Guest Mode, and RBAC `/admin` Console. **Phase 7 (Kotlin Android slimming)** & **Phase 8 (Docker/compose)** remain.
 
 ---
 
@@ -48,17 +48,17 @@ byox_team_03/
 │   ├── src/
 │   │   ├── bridge/
 │   │   │   └── androidBridge.js # Feature-detected AndroidBridge & forceReloadDashboard wrapper
-│   │   ├── components/          # Auth/Onboarding, Sidebar/Mobile nav, Dashboard, Transactions, Subs, Goals, Investments, Insights, Report, Modals
+│   │   ├── components/          # Auth, Onboarding (+AA/Statement modals), Settings, TourTooltip, AdminPage, Dashboard, Tabs & Modals
 │   │   ├── lib/
 │   │   │   ├── __tests__/
-│   │   │   │   └── budgetMathAndBridge.test.js # Vitest suite for shared fixtures + Phase 6b math + AndroidBridge
-│   │   │   ├── api.js           # JWT API client (relative /api/... routes + 60s report dl_token)
+│   │   │   │   └── budgetMathAndBridge.test.js # Vitest suite for shared fixtures, Phase 6b-c math, Tour & Admin API
+│   │   │   ├── api.js           # JWT API client (relative /api/... routes + 60s report dl_token + admin analytics)
 │   │   │   ├── budgetMath.js    # Deterministic 50/30/20, goal, investment, subscription, insights, audit & threshold math
 │   │   │   └── constants.js     # Synced canonical assetTypes, categories & thresholds
 │   │   ├── styles/
 │   │   │   ├── fonts.css        # Local offline @fontsource/inter & @fontsource/outfit Latin weights (swap)
-│   │   │   └── style.css        # Dark/light CSS variables, responsive layout & print sheet (zero CDN)
-│   │   ├── App.jsx              # Root shell, JWT sync, theme/alerts state, pathname switch (/ & /admin)
+│   │   │   └── style.css        # Dark/light CSS variables, responsive layout, admin & print sheet (zero CDN)
+│   │   ├── App.jsx              # Root shell, JWT sync, offline Guest Mode, 9-step tour, pathname switch (/ & /admin)
 │   │   └── main.jsx
 │   ├── index.html
 │   ├── package.json             # Exact pinned versions (no CDN dependencies)
@@ -71,9 +71,11 @@ byox_team_03/
 ├── docs/
 │   ├── parity/
 │   │   ├── phase6a/             # Phase 6a side-by-side synthetic parity screenshots
-│   │   └── phase6b/             # Phase 6b side-by-side synthetic parity screenshots (all feature tabs)
+│   │   ├── phase6b/             # Phase 6b side-by-side synthetic parity screenshots (all feature tabs)
+│   │   └── phase6c/             # Phase 6c side-by-side parity screenshots (tour, settings, admin RBAC)
 │   ├── reports/
-│   │   └── phase-6b.md          # Phase completion report
+│   │   ├── phase-6b.md          # Phase 6b completion report
+│   │   └── phase-6c.md          # Phase 6c completion report
 │   ├── samples/                 # Synthetic sample PDF/PPTX outputs (no real user data)
 │   ├── screenshots/             # Reference screenshots from the original app
 │   ├── DECISIONS.md             # Assumptions & conservative choices log
@@ -183,6 +185,5 @@ npm run build
 
 ## Coming in Upcoming Phases
 
-- **Phase 6c (Remaining Frontend):** Settings tab, AA Consent & Statement Upload modals, 9-step walkthrough tour, strictly offline Guest Mode, and `/admin` Console (`/admin.html` redirect + sign-in + analytics).
 - **Phase 7 (Android Companion):** Slim Kotlin capture agent with `QuickPeek.kt` (tested against `shared/fixtures/bank_parser_fixtures.json`) + `ApiClient.kt` + WorkManager sync and GitHub Actions APK builds.
 - **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s (Nginx SPA fallback + `/api` proxy) and `docker-compose.yml` with PostgreSQL.

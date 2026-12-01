@@ -31,6 +31,23 @@ This log records every technical assumption or conservative choice made during t
 - **Reason:** Preserves Android WebView `DownloadManager` compatibility via absolute tokenized URLs without putting the primary login JWT into URL query strings or requiring server access for offline Guest Mode printing.
 - **Alternative Rejected:** Embedding long-lived login JWTs in URLs or calling `html2pdf.js` CDN.
 
+## Phase 6c Decisions
+
+### 6. Completing Step 6 (`tour-step-6`) of the 9-Step Walkthrough Tour
+- **Decision:** Add Step 6 (`Asset Portfolio & SIPs`) on `InvestmentsTab.jsx` so the 9-step tour (`TOUR_STEPS_META`) advances monotonically `1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → complete`.
+- **Reason:** Original `Money_wise/index.html` defined 9 indicator dots (`dot`) and tour steps 1–5 and 7–9, omitting `id="tour-step-6"` in HTML — causing `showTourStep(6)` in `app.js` to stall on the Investments tab with no visible card or `"Got It"` button.
+- **Alternative Rejected:** Skipping Step 6 or hard-jumping Step 5 → Step 7 while displaying 9 progress dots.
+
+### 7. Zero-Request Offline Guest Mode Guard
+- **Decision:** Guard `fetchMetaConstants()` behind `if (!user?.loggedIn || user?.isGuest) return;` alongside `refreshFromBackend()`, `syncUserData()`, `syncSavingsThresholdToAndroid()`, and server report exports in `ReportTab.jsx`.
+- **Reason:** Guarantees zero `/api/` HTTP requests during an offline Guest Mode session (confirmed via Chrome CDP network event log: `0` `/api/` requests across onboarding, settings updates, and reload), falling back to synced `DEFAULT_INVESTMENT_ASSET_TYPES` in `constants.js`.
+- **Alternative Rejected:** Unconditionally polling `/api/meta/constants` on page load/reload during Guest sessions.
+
+### 8. Admin Number Formatting & Legacy Simulation Modals
+- **Decision:** Reuse the shared `formatNumber()` helper in `AdminPage.jsx` instead of the older integer-only `formatNumber()` copy in `Money_wise/admin.html`, and replace `modal-quick-categorize` / `startSMSTimer()` mock popups with the live backend ingestion + `UncategorizedModal` pipeline (while keeping `AccountAggregatorModal` & `StatementUploadModal` for onboarding).
+- **Reason:** Original `admin.html`'s simplified `formatNumber()` inserted misplaced commas around decimal floats (e.g., `7,76,8.9`); the unified helper formats both integers and decimals cleanly in Indian notation. Simulated JS SMS popups were superseded by Android's capture + `POST /api/ingest` pipeline (Phase 4 & Phase 7).
+- **Alternative Rejected:** Replicating broken float comma placement on `/admin` or maintaining duplicate fake JS bank SMS timers alongside the real `/api/ingest` backend.
+
 ---
 
 ## Backend Decisions (Phases 1–5 Summary)
