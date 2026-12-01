@@ -2214,7 +2214,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
 /* PRINT MEDIA STYLES FOR CLEAN PDF EXPORT */
 @media print {
   body { background: white !important; color: black !important; }
-  .sidebar, .mobile-top-header, .mobile-nav-bar, .viewport-sub-header, .btn, #toast-container, .modal-overlay { display: none !important; }
+  .sidebar, .mobile-top-header, .mobile-nav-bar, .viewport-sub-header, #alerts-banner-container, .btn, #toast-container, .modal-overlay { display: none !important; }
   main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
   .tab-content { display: none !important; }
   #tab-report { display: flex !important; }

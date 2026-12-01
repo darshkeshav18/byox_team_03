@@ -1,17 +1,31 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AddIncomeModal from './components/AddIncomeModal.jsx';
 import AlertsDeck from './components/AlertsDeck.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
+import ConfirmDialog from './components/ConfirmDialog.jsx';
 import DashboardTab from './components/DashboardTab.jsx';
+import ExpenseModal from './components/ExpenseModal.jsx';
+import ExpensesTab from './components/ExpensesTab.jsx';
+import GoalModal from './components/GoalModal.jsx';
+import GoalsTab from './components/GoalsTab.jsx';
+import InsightsTab from './components/InsightsTab.jsx';
+import InvestmentsTab from './components/InvestmentsTab.jsx';
 import MobileHeader from './components/MobileHeader.jsx';
 import MobileNavBar from './components/MobileNavBar.jsx';
 import OnboardingScreen from './components/OnboardingScreen.jsx';
+import PromptDialog from './components/PromptDialog.jsx';
+import ReportTab from './components/ReportTab.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import SubscriptionModal from './components/SubscriptionModal.jsx';
+import SubscriptionsTab from './components/SubscriptionsTab.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
+import UncategorizedModal from './components/UncategorizedModal.jsx';
 import {
   notifyLoginSuccess,
   notifyLogout,
   registerForceReloadHandler,
   syncSavingsThresholdToAndroid,
+  triggerSystemNotification,
 } from './bridge/androidBridge.js';
 import {
   clearSessionStorage,
@@ -24,7 +38,12 @@ import {
   STORAGE_KEYS,
   syncUserData,
 } from './lib/api.js';
-import { evaluateBudgetAlerts } from './lib/budgetMath.js';
+import {
+  evaluateBudgetAlerts,
+  evaluateThresholdNotification,
+  formatNumber,
+  generateId,
+} from './lib/budgetMath.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
 
 const TAB_TITLES = {
@@ -79,6 +98,21 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
 
+  // Modals state
+  const [expenseModalState, setExpenseModalState] = useState({ open: false, item: null });
+  const [subModalState, setSubModalState] = useState({ open: false, item: null });
+  const [goalModalState, setGoalModalState] = useState({ open: false, item: null });
+  const [addIncomeOpen, setAddIncomeOpen] = useState(false);
+  const [uncatOpen, setUncatOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+  const confirmResolveRef = useRef(null);
+  const [promptState, setPromptState] = useState(null);
+  const promptResolveRef = useRef(null);
+
+  const lastNotifiedTxnIdRef = useRef(
+    typeof window !== 'undefined' ? localStorage.getItem('mw_last_notified_txn_id') || '' : '',
+  );
+
   const showToast = useCallback((message, type = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev, { id, message, type }]);
@@ -87,13 +121,41 @@ export default function App() {
     }, 3000);
   }, []);
 
-  // Apply theme attribute to <html>
+  const askConfirm = useCallback((title, message, confirmLabel = 'Delete') => {
+    return new Promise((resolve) => {
+      confirmResolveRef.current = resolve;
+      setConfirmState({ title, message, confirmLabel });
+    });
+  }, []);
+
+  const handleConfirmResolve = (confirmed) => {
+    setConfirmState(null);
+    if (confirmResolveRef.current) {
+      confirmResolveRef.current(Boolean(confirmed));
+      confirmResolveRef.current = null;
+    }
+  };
+
+  const askPrompt = useCallback((title, label) => {
+    return new Promise((resolve) => {
+      promptResolveRef.current = resolve;
+      setPromptState({ title, label });
+    });
+  }, []);
+
+  const handlePromptResolve = (val) => {
+    setPromptState(null);
+    if (promptResolveRef.current) {
+      promptResolveRef.current(val);
+      promptResolveRef.current = null;
+    }
+  };
+
   useEffect(() => {
     const isDark = preferences?.darkMode !== false;
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
   }, [preferences?.darkMode]);
 
-  // Listen to browser back/forward for pathname switch
   useEffect(() => {
     const onPop = () => {
       if (window.location.pathname === '/admin.html') {
@@ -107,8 +169,8 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Sync canonical assetTypes from backend
   useEffect(() => {
+    if (user?.isGuest) return;
     fetchMetaConstants()
       .then((meta) => {
         if (Array.isArray(meta?.assetTypes) && meta.assetTypes.length > 0) {
@@ -116,21 +178,82 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Fallback to synced local constants if offline
+        // Fallback to local constants
       });
-  }, []);
+  }, [user?.isGuest]);
 
-  // Persist local cache helper
   const persistLocal = useCallback((nextState) => {
     if (nextState.user !== undefined) localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(nextState.user));
     if (nextState.profile !== undefined && nextState.profile !== null) {
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(nextState.profile));
     }
     if (nextState.expenses !== undefined) localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(nextState.expenses));
-    if (nextState.subscriptions !== undefined) localStorage.setItem(STORAGE_KEYS.SUBSCRIPTIONS, JSON.stringify(nextState.subscriptions));
+    if (nextState.subscriptions !== undefined) {
+      localStorage.setItem(STORAGE_KEYS.SUBSCRIPTIONS, JSON.stringify(nextState.subscriptions));
+    }
     if (nextState.goals !== undefined) localStorage.setItem(STORAGE_KEYS.GOALS, JSON.stringify(nextState.goals));
-    if (nextState.preferences !== undefined) localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(nextState.preferences));
+    if (nextState.preferences !== undefined) {
+      localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(nextState.preferences));
+    }
   }, []);
+
+  const commitFinanceData = useCallback(
+    async ({ nextProfile, nextExpenses, nextSubscriptions, nextGoals, nextPreferences, addedTxn = null }) => {
+      const resolvedProfile = nextProfile !== undefined ? nextProfile : profile;
+      const resolvedExpenses = nextExpenses !== undefined ? nextExpenses : expenses;
+      const resolvedSubs = nextSubscriptions !== undefined ? nextSubscriptions : subscriptions;
+      const resolvedGoals = nextGoals !== undefined ? nextGoals : goals;
+      let resolvedPrefs = nextPreferences !== undefined ? nextPreferences : preferences;
+
+      if (addedTxn && resolvedProfile) {
+        const res = evaluateThresholdNotification(
+          addedTxn,
+          resolvedProfile,
+          resolvedExpenses,
+          resolvedPrefs,
+          lastNotifiedTxnIdRef.current,
+        );
+        resolvedPrefs = res.updatedPreferences;
+        lastNotifiedTxnIdRef.current = res.nextLastNotifiedTxnId;
+        if (typeof window !== 'undefined' && res.nextLastNotifiedTxnId) {
+          localStorage.setItem('mw_last_notified_txn_id', res.nextLastNotifiedTxnId);
+        }
+        if (res.notification) {
+          showToast(res.notification.toastMessage, res.notification.toastType);
+          triggerSystemNotification(res.notification.title, res.notification.message);
+        }
+      }
+
+      if (nextProfile !== undefined) setProfile(resolvedProfile);
+      if (nextExpenses !== undefined) setExpenses(resolvedExpenses);
+      if (nextSubscriptions !== undefined) setSubscriptions(resolvedSubs);
+      if (nextGoals !== undefined) setGoals(resolvedGoals);
+      setPreferences(resolvedPrefs);
+
+      persistLocal({
+        profile: resolvedProfile,
+        expenses: resolvedExpenses,
+        subscriptions: resolvedSubs,
+        goals: resolvedGoals,
+        preferences: resolvedPrefs,
+      });
+
+      if (!user?.isGuest && token) {
+        try {
+          await syncUserData(token, {
+            profile: resolvedProfile,
+            expenses: resolvedExpenses,
+            subscriptions: resolvedSubs,
+            goals: resolvedGoals,
+            preferences: resolvedPrefs,
+          });
+        } catch (err) {
+          showToast(err.message || 'Failed to sync changes with server', 'warning');
+        }
+      }
+    },
+    [profile, expenses, subscriptions, goals, preferences, persistLocal, user?.isGuest, token, showToast],
+  );
 
   const refreshFromBackend = useCallback(async () => {
     const activeToken = getStoredToken();
@@ -159,7 +282,6 @@ export default function App() {
     }
   }, [user?.loggedIn, user?.isGuest, persistLocal]);
 
-  // Initial background sync + visibility/focus listeners + Android forceReloadDashboard
   useEffect(() => {
     if (user?.loggedIn && !user?.isGuest && token) {
       notifyLoginSuccess(token);
@@ -185,7 +307,6 @@ export default function App() {
     };
   }, [refreshFromBackend]);
 
-  // Sync Android savings threshold whenever profile/preferences update
   useEffect(() => {
     if (profile && user?.loggedIn && !user?.isGuest) {
       const inc = profile.income || 0;
@@ -261,7 +382,14 @@ export default function App() {
     showToast('Guest mode initialized', 'info');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const confirmed = await askConfirm(
+      'Confirm Logout',
+      'Are you sure you want to log out? Local session variables will be cleared.',
+      'Logout',
+    );
+    if (!confirmed) return;
+
     notifyLogout();
     clearSessionStorage();
     setToken('');
@@ -275,52 +403,286 @@ export default function App() {
   };
 
   const handleCompleteOnboarding = async (newProfile) => {
-    setProfile(newProfile);
-    persistLocal({ profile: newProfile });
-    if (!user.isGuest && token) {
-      try {
-        await syncUserData(token, {
-          profile: newProfile,
-          expenses,
-          subscriptions,
-          goals,
-          preferences,
-        });
-      } catch (err) {
-        showToast(err.message || 'Failed to sync profile', 'warning');
-      }
-    }
+    await commitFinanceData({ nextProfile: newProfile });
     showToast('MoneyWise Personal Ledger Engine launched!', 'success');
   };
 
   const handleToggleTheme = async () => {
     const nextPrefs = { ...preferences, darkMode: !(preferences?.darkMode !== false) };
-    setPreferences(nextPrefs);
-    persistLocal({ preferences: nextPrefs });
     showToast(nextPrefs.darkMode ? 'Dark theme' : 'Light theme', 'info');
-    if (!user.isGuest && token) {
-      try {
-        await syncUserData(token, { preferences: nextPrefs });
-      } catch {
-        // Non-blocking
-      }
-    }
+    await commitFinanceData({ nextPreferences: nextPrefs });
   };
 
   const handleToggleBalanceVisibility = async () => {
     const nextPrefs = { ...preferences, hideBalance: !preferences?.hideBalance };
-    setPreferences(nextPrefs);
-    persistLocal({ preferences: nextPrefs });
-    if (!user.isGuest && token) {
-      try {
-        await syncUserData(token, { preferences: nextPrefs });
-      } catch {
-        // Non-blocking
+    await commitFinanceData({ nextPreferences: nextPrefs });
+  };
+
+  // Phase 6b CRUD handlers
+  const handleAddIncome = async (amt) => {
+    const creditTxn = {
+      id: generateId(),
+      amount: amt,
+      type: 'credit',
+      bucket: 'Savings',
+      category: 'Other Income',
+      date: new Date().toISOString().split('T')[0],
+      note: 'Manual Income Injection',
+      isRecurring: false,
+      isInvestment: false,
+      assetType: '',
+    };
+    setAddIncomeOpen(false);
+    await commitFinanceData({ nextExpenses: [...expenses, creditTxn] });
+    showToast(`₹${formatNumber(amt)} added to Available Balance`, 'success');
+  };
+
+  const handleSaveExpense = async (payload) => {
+    let nextExpenses;
+    let savedTxn;
+    if (payload.id) {
+      savedTxn = { ...payload };
+      nextExpenses = expenses.map((x) => (x.id === payload.id ? { ...x, ...savedTxn } : x));
+      showToast('Transaction updated successfully', 'success');
+    } else {
+      savedTxn = { ...payload, id: generateId() };
+      nextExpenses = [...expenses, savedTxn];
+      showToast('Transaction logged successfully', 'success');
+    }
+    setExpenseModalState({ open: false, item: null });
+    await commitFinanceData({ nextExpenses, addedTxn: savedTxn });
+  };
+
+  const handleDeleteExpense = async (id) => {
+    const confirmed = await askConfirm(
+      'Delete Transaction',
+      'Are you sure you want to delete this transaction permanently?',
+    );
+    if (!confirmed) return;
+    const nextExpenses = expenses.filter((x) => x.id !== id);
+    await commitFinanceData({ nextExpenses });
+    showToast('Transaction removed', 'warning');
+  };
+
+  const handleSaveSubscription = async (payload) => {
+    const currentMonthYear = new Date().toISOString().substring(0, 7);
+    const paddedDay = String(payload.billingDate).padStart(2, '0');
+    let nextSubs = [...subscriptions];
+    let nextExpenses = [...expenses];
+
+    if (payload.id) {
+      const existing = nextSubs.find((s) => s.id === payload.id);
+      const oldName = existing?.name;
+      nextSubs = nextSubs.map((s) => (s.id === payload.id ? { ...s, ...payload } : s));
+      if (oldName) {
+        nextExpenses = nextExpenses.map((x) => {
+          if (x.isRecurring && x.note === `Subscription: ${oldName}`) {
+            const monthPart = (x.date || currentMonthYear).substring(0, 7);
+            return {
+              ...x,
+              amount: payload.cost,
+              note: `Subscription: ${payload.name}`,
+              date: `${monthPart}-${paddedDay}`,
+            };
+          }
+          return x;
+        });
       }
+      showToast(`${payload.name} subscription updated`, 'success');
+    } else {
+      nextSubs.push({ ...payload, id: generateId() });
+      nextExpenses.push({
+        id: generateId(),
+        amount: payload.cost,
+        bucket: 'Wants',
+        category: 'OTT Subscriptions',
+        date: `${currentMonthYear}-${paddedDay}`,
+        note: `Subscription: ${payload.name}`,
+        type: 'debit',
+        isRecurring: true,
+        isInvestment: false,
+        assetType: '',
+      });
+      showToast(`${payload.name} subscription linked`, 'success');
+    }
+
+    setSubModalState({ open: false, item: null });
+    await commitFinanceData({ nextSubscriptions: nextSubs, nextExpenses });
+  };
+
+  const handleDeleteSubscription = async (id) => {
+    const confirmed = await askConfirm(
+      'Delete Subscription',
+      'Are you sure you want to stop tracking this subscription?',
+    );
+    if (!confirmed) return;
+    const nextSubs = subscriptions.filter((s) => s.id !== id);
+    await commitFinanceData({ nextSubscriptions: nextSubs });
+    showToast('Subscription removed', 'warning');
+  };
+
+  const handleDeleteLedgerExpenseFromSub = async (id) => {
+    const confirmed = await askConfirm(
+      'Delete Expense',
+      'Are you sure you want to delete this auto-tracked ledger expense?',
+    );
+    if (!confirmed) return;
+    const nextExpenses = expenses.filter((x) => x.id !== id);
+    await commitFinanceData({ nextExpenses });
+    showToast('Ledger subscription deleted', 'success');
+  };
+
+  const handleLogSubActivity = async (id, isFromExpenses) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (isFromExpenses) {
+      const target = expenses.find((x) => x.id === id);
+      if (!target) return;
+      const nextExpenses = expenses.map((x) => (x.id === id ? { ...x, date: todayStr } : x));
+      await commitFinanceData({ nextExpenses });
+      showToast(`Access logged for ${target.note || target.category} (Ledger)`, 'success');
+    } else {
+      const target = subscriptions.find((s) => s.id === id);
+      if (!target) return;
+      const nextSubs = subscriptions.map((s) => (s.id === id ? { ...s, lastUsedDate: todayStr } : s));
+      await commitFinanceData({ nextSubscriptions: nextSubs });
+      showToast(`Access logged for ${target.name}`, 'success');
     }
   };
 
-  // Admin route placeholder for Phase 6a (full AdminPage lands in Phase 6c)
+  const handleSaveGoal = async (payload) => {
+    const otherGoals = payload.id ? goals.filter((g) => g.id !== payload.id) : goals;
+    const activeSplits = otherGoals.reduce((acc, g) => acc + Number(g.linkedSplitPercent || 0), 0);
+    if (activeSplits + payload.linkedSplitPercent > 100) {
+      showToast(`Capacity overflow. Remaining: ${100 - activeSplits}%`, 'danger');
+      return;
+    }
+
+    let nextGoals = [...goals];
+    let nextExpenses = [...expenses];
+
+    if (payload.id) {
+      const existing = nextGoals.find((g) => g.id === payload.id);
+      const oldName = existing?.name;
+      nextGoals = nextGoals.map((g) => (g.id === payload.id ? { ...g, ...payload } : g));
+      if (oldName) {
+        nextExpenses = nextExpenses.map((x) => {
+          if (x.bucket === 'Savings' && x.note && x.note.includes(`Goal Injection: ${oldName}`)) {
+            return { ...x, note: x.note.replace(`Goal Injection: ${oldName}`, `Goal Injection: ${payload.name}`) };
+          }
+          return x;
+        });
+      }
+      showToast(`Savings target "${payload.name}" updated`, 'success');
+    } else {
+      nextGoals.push({
+        ...payload,
+        id: generateId(),
+        createdAt: new Date().toISOString().split('T')[0],
+      });
+      showToast(`Savings target "${payload.name}" created`, 'success');
+    }
+
+    setGoalModalState({ open: false, item: null });
+    await commitFinanceData({ nextGoals, nextExpenses });
+  };
+
+  const handleDeleteGoal = async (id) => {
+    const confirmed = await askConfirm(
+      'Delete Savings Target',
+      'Are you sure you want to delete this savings goal?',
+    );
+    if (!confirmed) return;
+    const nextGoals = goals.filter((g) => g.id !== id);
+    await commitFinanceData({ nextGoals });
+    showToast('Goal removed', 'warning');
+  };
+
+  const handleAddGoalContribution = async (id) => {
+    const goal = goals.find((g) => g.id === id);
+    if (!goal) return;
+    const amt = await askPrompt('Add Extra Saving', `Enter extra savings amount for "${goal.name}" (₹):`);
+    if (!amt || Number.isNaN(amt) || amt <= 0) return;
+
+    const newTxn = {
+      id: generateId(),
+      amount: amt,
+      bucket: 'Savings',
+      category: 'Emergency Fund',
+      date: new Date().toISOString().split('T')[0],
+      note: `Goal Injection: ${goal.name}`,
+      type: 'debit',
+      isRecurring: false,
+      isInvestment: false,
+      assetType: '',
+    };
+    await commitFinanceData({ nextExpenses: [...expenses, newTxn] });
+    showToast(`Contribution of ₹${formatNumber(amt)} saved`, 'success');
+  };
+
+  const handleAddInvestment = async ({ name, assetType, amount, date, isRecurring }) => {
+    const newTxn = {
+      id: generateId(),
+      amount,
+      bucket: 'Savings',
+      category: assetType,
+      date,
+      note: name,
+      type: 'debit',
+      isRecurring,
+      isInvestment: true,
+      assetType,
+    };
+    await commitFinanceData({ nextExpenses: [...expenses, newTxn], addedTxn: newTxn });
+    showToast(`Logged ₹${formatNumber(amount)} under "${name}" successfully!`, 'success');
+  };
+
+  const handleDeleteAssetHolding = async (type, name) => {
+    const confirmed = await askConfirm(
+      'Sell Asset Holding',
+      `Liquidate and sell holdings for "${name}" (${type})? This will delete all underlying transactions.`,
+      'Sell',
+    );
+    if (!confirmed) return;
+    const nextExpenses = expenses.filter(
+      (x) =>
+        !(
+          x.bucket === 'Savings' &&
+          x.isInvestment &&
+          (x.assetType || 'Others') === type &&
+          ((x.note || '').trim() || x.assetType || 'Others') === name
+        ),
+    );
+    await commitFinanceData({ nextExpenses });
+    showToast('Asset holdings sold & removed', 'warning');
+  };
+
+  const uncategorizedList = useMemo(
+    () => expenses.filter((x) => x.bucket === 'Uncategorized' || x.category === 'Uncategorized'),
+    [expenses],
+  );
+
+  const handleResolveUncategorized = async (bucket) => {
+    const targetItem = uncategorizedList[0];
+    if (!targetItem) {
+      setUncatOpen(false);
+      return;
+    }
+
+    const mappedCategory =
+      bucket === 'Needs' ? 'Other Needs' : bucket === 'Wants' ? 'Other Wants' : 'Other Savings';
+
+    const resolvedItem = { ...targetItem, bucket, category: mappedCategory };
+    const nextExpenses = expenses.map((x) => (x.id === targetItem.id ? resolvedItem : x));
+    const remainingCount = nextExpenses.filter(
+      (x) => x.bucket === 'Uncategorized' || x.category === 'Uncategorized',
+    ).length;
+
+    if (remainingCount === 0) setUncatOpen(false);
+    await commitFinanceData({ nextExpenses, addedTxn: resolvedItem });
+    showToast(`Transaction categorized as ${bucket}`, 'success');
+  };
+
+  // Admin route placeholder (full AdminPage lands in Phase 6c)
   if (pathname === '/admin') {
     return (
       <>
@@ -381,6 +743,7 @@ export default function App() {
           onLogout={handleLogout}
           onShowToast={showToast}
         />
+        <ConfirmDialog dialog={confirmState} onResolve={handleConfirmResolve} />
         <ToastContainer toasts={toasts} />
       </>
     );
@@ -427,10 +790,12 @@ export default function App() {
 
           <AlertsDeck
             alerts={alerts}
-            onUncategorizedClick={() => showToast('Uncategorized Spend resolver arrives in Phase 6b.', 'info')}
+            onUncategorizedClick={() => {
+              if (uncategorizedList.length > 0) setUncatOpen(true);
+            }}
           />
 
-          {activeTab === 'dashboard' ? (
+          {activeTab === 'dashboard' && (
             <DashboardTab
               profile={profile}
               expenses={expenses}
@@ -439,15 +804,87 @@ export default function App() {
               onRefresh={refreshFromBackend}
               onQuickAction={(kind) => {
                 if (kind === 'insights') setActiveTab('insights');
-                else showToast(`${kind} modal arrives in Phase 6b/6c.`, 'info');
+                else if (kind === 'income') setAddIncomeOpen(true);
+                else if (kind === 'expense') setExpenseModalState({ open: true, item: null });
+                else if (kind === 'subscription') setSubModalState({ open: true, item: null });
+                else if (kind === 'goal') setGoalModalState({ open: true, item: null });
               }}
               onViewAllTransactions={() => setActiveTab('expenses')}
             />
-          ) : (
+          )}
+
+          {activeTab === 'expenses' && (
+            <ExpensesTab
+              expenses={expenses}
+              onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
+              onDeleteExpense={handleDeleteExpense}
+            />
+          )}
+
+          {activeTab === 'subscriptions' && (
+            <SubscriptionsTab
+              profile={profile}
+              subscriptions={subscriptions}
+              expenses={expenses}
+              onOpenAddSubModal={() => setSubModalState({ open: true, item: null })}
+              onOpenEditSubModal={(item) => setSubModalState({ open: true, item })}
+              onDeleteSub={handleDeleteSubscription}
+              onEditLedgerExpense={(id) => {
+                const exp = expenses.find((x) => x.id === id);
+                setActiveTab('expenses');
+                if (exp) setExpenseModalState({ open: true, item: exp });
+              }}
+              onDeleteLedgerExpense={handleDeleteLedgerExpenseFromSub}
+              onLogSubActivity={handleLogSubActivity}
+            />
+          )}
+
+          {activeTab === 'goals' && (
+            <GoalsTab
+              profile={profile}
+              goals={goals}
+              expenses={expenses}
+              onOpenAddGoalModal={() => setGoalModalState({ open: true, item: null })}
+              onOpenEditGoalModal={(item) => setGoalModalState({ open: true, item })}
+              onDeleteGoal={handleDeleteGoal}
+              onAddGoalContribution={handleAddGoalContribution}
+            />
+          )}
+
+          {activeTab === 'investments' && (
+            <InvestmentsTab
+              profile={profile}
+              expenses={expenses}
+              assetTypes={assetTypes}
+              darkMode={preferences?.darkMode !== false}
+              onAddInvestment={handleAddInvestment}
+              onDeleteAssetHolding={handleDeleteAssetHolding}
+            />
+          )}
+
+          {activeTab === 'insights' && (
+            <InsightsTab
+              profile={profile}
+              expenses={expenses}
+              darkMode={preferences?.darkMode !== false}
+            />
+          )}
+
+          {activeTab === 'report' && (
+            <ReportTab
+              profile={profile}
+              expenses={expenses}
+              user={user}
+              token={token}
+              onShowToast={showToast}
+            />
+          )}
+
+          {activeTab === 'settings' && (
             <div className="card" style={{ padding: '2rem', textAlign: 'center' }}>
-              <h3>{TAB_TITLES[activeTab]}</h3>
+              <h3>{TAB_TITLES.settings}</h3>
               <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                This screen is scheduled for Phase 6b/6c. Return to Dashboard to inspect live budget telemetry.
+                System Settings controls &amp; 9-step tour arrive in Phase 6c.
               </p>
               <button
                 type="button"
@@ -461,6 +898,44 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <AddIncomeModal
+        isOpen={addIncomeOpen}
+        onClose={() => setAddIncomeOpen(false)}
+        onSubmit={handleAddIncome}
+      />
+
+      <ExpenseModal
+        isOpen={expenseModalState.open}
+        editingExpense={expenseModalState.item}
+        assetTypes={assetTypes}
+        onClose={() => setExpenseModalState({ open: false, item: null })}
+        onSave={handleSaveExpense}
+      />
+
+      <SubscriptionModal
+        isOpen={subModalState.open}
+        editingSub={subModalState.item}
+        onClose={() => setSubModalState({ open: false, item: null })}
+        onSave={handleSaveSubscription}
+      />
+
+      <GoalModal
+        isOpen={goalModalState.open}
+        editingGoal={goalModalState.item}
+        onClose={() => setGoalModalState({ open: false, item: null })}
+        onSave={handleSaveGoal}
+      />
+
+      <UncategorizedModal
+        isOpen={uncatOpen}
+        item={uncategorizedList[0] || null}
+        onClose={() => setUncatOpen(false)}
+        onResolveBucket={handleResolveUncategorized}
+      />
+
+      <ConfirmDialog dialog={confirmState} onResolve={handleConfirmResolve} />
+      <PromptDialog dialog={promptState} onResolve={handlePromptResolve} />
       <ToastContainer toasts={toasts} />
     </>
   );

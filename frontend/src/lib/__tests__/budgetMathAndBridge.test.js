@@ -5,11 +5,16 @@ import {
   computeGoalProgress,
   computeInvestmentSummary,
   computeMonthlyAudit,
+  computeMonthlySpentByCategory,
   computeSubscriptionsSummary,
   effectiveIncome,
+  evaluateThresholdNotification,
   formatNumber,
+  getFoodDeliveryStats,
+  getMoMHistory,
   normalizeSplits,
 } from '../budgetMath.js';
+import { buildAbsoluteReportUrl } from '../api.js';
 import {
   isAndroidWebView,
   notifyLoginSuccess,
@@ -129,5 +134,60 @@ describe('AndroidBridge wrapper feature detection & signatures', () => {
     expect(reloadSpy).toHaveBeenCalledTimes(1);
     cleanup();
     expect(globalThis.window.forceReloadDashboard).toBeUndefined();
+  });
+});
+
+describe('Phase 6b analytics, threshold alerts, and report URLs', () => {
+  afterEach(() => {
+    delete globalThis.window;
+  });
+
+  it('computes food delivery stats, category spend, and MoM fallback accurately', () => {
+    const profile = { income: 100000, budgetSplits: { needs: 50, wants: 30, savings: 20 } };
+    const expenses = [
+      { id: '1', amount: 600, bucket: 'Wants', category: 'Food Delivery', date: '2026-06-02', type: 'debit' },
+      { id: '2', amount: 400, bucket: 'Wants', category: 'Food Delivery', date: '2026-06-05', type: 'debit' },
+      { id: '3', amount: 25000, bucket: 'Needs', category: 'Rent', date: '2026-06-01', type: 'debit' },
+    ];
+    expect(getFoodDeliveryStats(expenses, '2026-06-10')).toEqual({ total: 1000, count: 2, avg: 500 });
+    expect(computeMonthlySpentByCategory(expenses, '2026-06-10')).toEqual({
+      'Food Delivery': 1000,
+      Rent: 25000,
+    });
+    const mom = getMoMHistory(profile, expenses, '2026-06-10');
+    expect(mom.labels).toHaveLength(3);
+    expect(mom.needs).toEqual([45000, 48000, 25000]);
+    expect(mom.wants[2]).toBe(1000);
+  });
+
+  it('evaluates 50% and 100% budget thresholds without duplicate alerts for lower bands', () => {
+    const profile = { income: 100000, budgetSplits: { needs: 50, wants: 30, savings: 20 } };
+    const prefs = { notifications: { overspend: true }, warnedThresholds: {} };
+    const t1 = { id: 'tx1', amount: 26000, bucket: 'Needs', category: 'Rent', date: '2026-06-05', type: 'debit' };
+    const r1 = evaluateThresholdNotification(t1, profile, [t1], prefs, '', '2026-06-10');
+    expect(r1.notification.threshold).toBe(50);
+    expect(r1.updatedPreferences.warnedThresholds['2026-06'].Needs['50']).toBe(true);
+
+    // Repeating under same threshold band should not re-trigger
+    const t2 = { id: 'tx2', amount: 1000, bucket: 'Needs', category: 'Groceries', date: '2026-06-06', type: 'debit' };
+    const r2 = evaluateThresholdNotification(
+      t2,
+      profile,
+      [t1, t2],
+      r1.updatedPreferences,
+      r1.nextLastNotifiedTxnId,
+      '2026-06-10',
+    );
+    expect(r2.notification).toBeNull();
+  });
+
+  it('builds absolute report download URLs with dl_token for browser/Android DownloadManager', () => {
+    globalThis.window = { location: { origin: 'https://moneywise.example.com' } };
+    expect(buildAbsoluteReportUrl('pdf', 'tok_abc+123')).toBe(
+      'https://moneywise.example.com/api/report/pdf?dl_token=tok_abc%2B123',
+    );
+    expect(buildAbsoluteReportUrl('pptx', 'tok_xyz')).toBe(
+      'https://moneywise.example.com/api/report/pptx?dl_token=tok_xyz',
+    );
   });
 });

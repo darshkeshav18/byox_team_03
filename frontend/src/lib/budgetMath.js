@@ -4,7 +4,11 @@
  * Validated against shared/fixtures/budget_math_fixtures.json via Vitest.
  */
 
-import { DEFAULT_INVESTMENT_ASSET_TYPES } from './constants.js';
+import { BUDGET_WARNING_THRESHOLDS, DEFAULT_INVESTMENT_ASSET_TYPES } from './constants.js';
+
+export function generateId() {
+  return Math.random().toString(36).substring(2, 9);
+}
 
 function parseIsoDate(dateStr) {
   if (!dateStr) return null;
@@ -72,9 +76,70 @@ export function ordinalSuffixOf(i) {
   return `${i}th`;
 }
 
-export function getCurrentMonthExpenses(expenses = [], referenceDate = null) {
+export function getCurrentMonthTransactions(expenses = [], referenceDate = null) {
   const ref = getRefUtcDate(referenceDate);
-  return expenses.filter((x) => isSameMonth(x.date, ref) && x.type !== 'credit');
+  return expenses.filter((x) => isSameMonth(x.date, ref));
+}
+
+export function getCurrentMonthExpenses(expenses = [], referenceDate = null) {
+  return getCurrentMonthTransactions(expenses, referenceDate).filter((x) => x.type !== 'credit');
+}
+
+export function computeMonthlySpentByCategory(expenses = [], referenceDate = null) {
+  const spent = {};
+  getCurrentMonthExpenses(expenses, referenceDate).forEach((x) => {
+    const cat = x.category || 'Uncategorized';
+    spent[cat] = (spent[cat] || 0) + Number(x.amount || 0);
+  });
+  return spent;
+}
+
+export function getFoodDeliveryStats(expenses = [], referenceDate = null) {
+  const list = getCurrentMonthExpenses(expenses, referenceDate).filter((x) => x.category === 'Food Delivery');
+  const total = list.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+  const count = list.length;
+  const avg = count > 0 ? Math.round(total / count) : 0;
+  return { total, count, avg };
+}
+
+export function getMoMHistory(profile, expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  const months = [];
+  for (let i = 2; i >= 0; i -= 1) {
+    months.push(new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() - i, 1)));
+  }
+  const labels = months.map((m) =>
+    m.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
+  );
+  const needs = [0, 0, 0];
+  const wants = [0, 0, 0];
+  const savings = [0, 0, 0];
+
+  expenses.forEach((x) => {
+    if (x.type === 'credit') return;
+    const expD = parseIsoDate(x.date);
+    if (!expD) return;
+    months.forEach((m, idx) => {
+      if (expD.getUTCFullYear() === m.getUTCFullYear() && expD.getUTCMonth() === m.getUTCMonth()) {
+        const amt = Number(x.amount || 0);
+        if (x.bucket === 'Needs') needs[idx] += amt;
+        else if (x.bucket === 'Wants') wants[idx] += amt;
+        else if (x.bucket === 'Savings') savings[idx] += amt;
+      }
+    });
+  });
+
+  if (needs[0] === 0 && needs[1] === 0 && profile) {
+    const inc = effectiveIncome(profile.income || 0, expenses, ref);
+    needs[0] = Math.round(inc * 0.45);
+    wants[0] = Math.round(inc * 0.32);
+    savings[0] = Math.round(inc * 0.23);
+    needs[1] = Math.round(inc * 0.48);
+    wants[1] = Math.round(inc * 0.28);
+    savings[1] = Math.round(inc * 0.24);
+  }
+
+  return { labels, needs, wants, savings };
 }
 
 export function getMonthlyCredits(expenses = [], referenceDate = null) {
@@ -290,12 +355,16 @@ export function computeInvestmentSummary(
   const sip5 = monthlyRate > 0 ? monthlyRate * ((Math.pow(1 + r, n5) - 1) / r) * (1 + r) : 0;
   const projected5Yr = Math.round(lumpSum5 + sip5);
 
+  const principal5 = totalPortfolio + monthlyRate * n5;
+
   return {
     totalPortfolio,
     monthlyRate,
     investedPercent,
     projected5Yr,
+    principal5,
     holdings,
+    allocationByType,
   };
 }
 
@@ -306,21 +375,54 @@ export function computeMonthlyAudit(profile, expenses = [], referenceDate = null
   const spent = computeMonthlySpent(expenses, ref);
 
   let score = 100;
+  const rows = [];
   ['Needs', 'Wants', 'Savings'].forEach((b) => {
-    const targetAmt = income * (Number(splits[b.toLowerCase()] || 0) / 100);
+    const targetSplit = Number(splits[b.toLowerCase()] || 0);
+    const targetAmt = income * (targetSplit / 100);
     const actualAmt = spent[b];
+    const actualPct = income > 0 ? Math.round((actualAmt / income) * 100) : 0;
     const variance = actualAmt - targetAmt;
-    if (variance > 0 && targetAmt > 0) {
-      score -= Math.round((variance / targetAmt) * 30);
-    } else if (variance < 0 && b === 'Savings' && targetAmt > 0) {
-      score -= Math.round((Math.abs(variance) / targetAmt) * 20);
+
+    let statusText = 'On Track';
+    let color = 'var(--color-success)';
+    if (variance > 0) {
+      statusText = `+₹${formatNumber(variance)} over`;
+      color = 'var(--color-danger)';
+      if (targetAmt > 0) score -= Math.round((variance / targetAmt) * 30);
+    } else if (variance < 0 && b === 'Savings') {
+      statusText = `-₹${formatNumber(Math.abs(variance))} short`;
+      color = 'var(--color-warning)';
+      if (targetAmt > 0) score -= Math.round((Math.abs(variance) / targetAmt) * 20);
+    } else if (variance < 0) {
+      statusText = `-₹${formatNumber(Math.abs(variance))} saved`;
+      color = 'var(--color-success)';
     }
+
+    rows.push({
+      bucket: b,
+      targetSplit,
+      targetAmt,
+      actualAmt,
+      actualPct,
+      variance,
+      statusText,
+      color,
+    });
   });
 
   score = Math.max(0, Math.min(100, score));
   let status = 'COMPLIANT';
-  if (score < 70) status = 'NON-COMPLIANT';
-  else if (score < 90) status = 'WARNING';
+  let recommendation =
+    'Financial allocations strictly align with the 50/30/20 guidelines. Savings rate targets are fully met.';
+  if (score < 70) {
+    status = 'NON-COMPLIANT';
+    recommendation =
+      'Severe budget overruns in operating accounts. Review fixed costs and lower discretionary spend.';
+  } else if (score < 90) {
+    status = 'WARNING';
+    recommendation =
+      'Minor slippage in lifestyle allocations. Prune subscription drains to balance savings.';
+  }
 
   return {
     effectiveIncome: income,
@@ -328,6 +430,8 @@ export function computeMonthlyAudit(profile, expenses = [], referenceDate = null
     totalSaved: spent.Savings,
     score,
     status,
+    recommendation,
+    rows,
   };
 }
 
@@ -467,4 +571,101 @@ export function evaluateBudgetAlerts(profile, expenses = [], subscriptions = [],
   });
 
   return alerts;
+}
+
+export function evaluateThresholdNotification(
+  txn,
+  profile,
+  expenses = [],
+  preferences = {},
+  lastNotifiedTxnId = '',
+  referenceDate = null,
+) {
+  const overspendEnabled = preferences?.notifications?.overspend !== false;
+  if (!overspendEnabled || !profile || !txn || txn.type === 'credit') {
+    return { updatedPreferences: preferences, notification: null, nextLastNotifiedTxnId: lastNotifiedTxnId };
+  }
+  if (txn.id && txn.id === lastNotifiedTxnId) {
+    return { updatedPreferences: preferences, notification: null, nextLastNotifiedTxnId: lastNotifiedTxnId };
+  }
+
+  const bucket = txn.bucket;
+  if (bucket !== 'Needs' && bucket !== 'Wants') {
+    return { updatedPreferences: preferences, notification: null, nextLastNotifiedTxnId: lastNotifiedTxnId };
+  }
+
+  const ref = getRefUtcDate(referenceDate);
+  const income = effectiveIncome(profile.income || 0, expenses, ref);
+  const splits = profile.budgetSplits || { needs: 50, wants: 30, savings: 20 };
+  const limitPct = bucket === 'Needs' ? splits.needs : splits.wants;
+  const limitAmt = Math.round(income * (limitPct / 100));
+  if (limitAmt <= 0) {
+    return { updatedPreferences: preferences, notification: null, nextLastNotifiedTxnId: lastNotifiedTxnId };
+  }
+
+  const monthKey = `${ref.getUTCFullYear()}-${String(ref.getUTCMonth() + 1).padStart(2, '0')}`;
+  const totalSpent = getCurrentMonthExpenses(expenses, ref)
+    .filter((x) => x.bucket === bucket)
+    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+
+  const remaining = limitAmt - totalSpent;
+  const spentPct = (totalSpent / limitAmt) * 100;
+
+  const existingWarned = preferences?.warnedThresholds || {};
+  const existingMonth = existingWarned[monthKey] || {};
+  const defaultMap = { 30: false, 50: false, 70: false, 80: false, 90: false, 95: false };
+  const monthWarns = { ...defaultMap, ...(existingMonth[bucket] || {}) };
+
+  let notification = null;
+  let nextTxnId = lastNotifiedTxnId;
+
+  if (spentPct >= 100) {
+    const overrun = Math.abs(remaining);
+    nextTxnId = txn.id || lastNotifiedTxnId;
+    notification = {
+      threshold: 100,
+      toastType: 'danger',
+      toastMessage: `Warning: ${bucket} budget limit exceeded!`,
+      title: `⚠️ Budget Limit Exceeded Warning!`,
+      message: `Overspent on ${bucket}! Spent ₹${formatNumber(totalSpent)} / Limit ₹${formatNumber(limitAmt)}. Exceeded by ₹${formatNumber(overrun)}. Current remaining ${bucket} balance is -₹${formatNumber(overrun)}.`,
+    };
+  } else {
+    const checks = [
+      { pct: 95, toastType: 'danger', emoji: '🚨', label: 'Critical Warning', suffix: 'Tighten your belt!' },
+      { pct: 90, toastType: 'danger', emoji: '🚨', label: 'Critical Warning', suffix: 'Tighten your belt!' },
+      { pct: 80, toastType: 'warning', emoji: '⚠️', label: 'Warning', suffix: 'Spend wisely!' },
+      { pct: 70, toastType: 'warning', emoji: '⚠️', label: 'Warning', suffix: 'Spend wisely!' },
+      { pct: 50, toastType: 'warning', emoji: '💡', label: 'MoneyWise Notification', suffix: 'Use it wisely!' },
+      { pct: 30, toastType: 'info', emoji: '💡', label: 'MoneyWise Notification', suffix: 'Keep it up!' },
+    ];
+    for (const c of checks) {
+      if (spentPct >= c.pct) {
+        if (!monthWarns[String(c.pct)]) {
+          monthWarns[String(c.pct)] = true;
+          nextTxnId = txn.id || lastNotifiedTxnId;
+          notification = {
+            threshold: c.pct,
+            toastType: c.toastType,
+            toastMessage: `Disclaimer: You have spent ${c.pct}% of your ${bucket} budget!`,
+            title: `${c.emoji} ${c.label}: ${bucket} Budget at ${c.pct}%!`,
+            message: `Disclaimer: You have spent ${c.pct}% of your ${bucket} budget! Remaining balance: ₹${formatNumber(remaining)} / ₹${formatNumber(limitAmt)}. ${c.suffix}`,
+          };
+        }
+        break;
+      }
+    }
+  }
+
+  const nextPreferences = {
+    ...preferences,
+    warnedThresholds: {
+      ...existingWarned,
+      [monthKey]: {
+        ...existingMonth,
+        [bucket]: monthWarns,
+      },
+    },
+  };
+
+  return { updatedPreferences: nextPreferences, notification, nextLastNotifiedTxnId: nextTxnId };
 }
