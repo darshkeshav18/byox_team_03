@@ -1,0 +1,470 @@
+/**
+ * Pure deterministic 50/30/20, goal, investment, subscription, and formatting math.
+ * Shared between authenticated dashboard previews and offline Guest Mode (Phase 6c).
+ * Validated against shared/fixtures/budget_math_fixtures.json via Vitest.
+ */
+
+import { DEFAULT_INVESTMENT_ASSET_TYPES } from './constants.js';
+
+function parseIsoDate(dateStr) {
+  if (!dateStr) return null;
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+}
+
+function getRefUtcDate(referenceDate) {
+  if (referenceDate instanceof Date) return referenceDate;
+  if (typeof referenceDate === 'string') {
+    const parsed = parseIsoDate(referenceDate);
+    if (parsed) return parsed;
+  }
+  const now = new Date();
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
+function isSameMonth(dateStr, refDate) {
+  const parsed = parseIsoDate(dateStr);
+  if (!parsed) return false;
+  return parsed.getUTCFullYear() === refDate.getUTCFullYear() && parsed.getUTCMonth() === refDate.getUTCMonth();
+}
+
+export function formatNumber(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '0';
+  const num = Number(n);
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+
+  if (abs % 1 === 0) {
+    const x = abs.toString();
+    let lastThree = x.substring(x.length - 3);
+    const rest = x.substring(0, x.length - 3);
+    if (rest !== '') lastThree = ',' + lastThree;
+    return sign + rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + lastThree;
+  }
+
+  const rounded = abs.toFixed(2);
+  const [intPart, decPart] = rounded.split('.');
+  let lastThree = intPart.substring(intPart.length - 3);
+  const rest = intPart.substring(0, intPart.length - 3);
+  if (rest !== '') lastThree = ',' + lastThree;
+  const formattedInt = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + lastThree;
+  return sign + formattedInt + '.' + decPart;
+}
+
+export function formatDate(dStr) {
+  const parsed = parseIsoDate(dStr);
+  if (!parsed) return '-';
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+export function ordinalSuffixOf(i) {
+  const j = i % 10;
+  const k = i % 100;
+  if (j === 1 && k !== 11) return `${i}st`;
+  if (j === 2 && k !== 12) return `${i}nd`;
+  if (j === 3 && k !== 13) return `${i}rd`;
+  return `${i}th`;
+}
+
+export function getCurrentMonthExpenses(expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  return expenses.filter((x) => isSameMonth(x.date, ref) && x.type !== 'credit');
+}
+
+export function getMonthlyCredits(expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  return expenses
+    .filter((x) => isSameMonth(x.date, ref) && x.type === 'credit')
+    .reduce((acc, x) => acc + Number(x.amount || 0), 0);
+}
+
+export function effectiveIncome(baseIncome, expenses = [], referenceDate = null) {
+  return Number(baseIncome || 0) + getMonthlyCredits(expenses, referenceDate);
+}
+
+export function normalizeSplits(needs, wants, savings, activeSlider = 'needs') {
+  let n = Math.max(0, Math.min(100, parseInt(needs, 10) || 0));
+  let w = Math.max(0, Math.min(100, parseInt(wants, 10) || 0));
+  let s = Math.max(0, Math.min(100, parseInt(savings, 10) || 0));
+
+  if (activeSlider === 'needs') {
+    const remaining = 100 - n;
+    const otherSum = w + s;
+    if (otherSum === 0) {
+      w = Math.round(remaining / 2);
+      s = remaining - w;
+    } else {
+      w = Math.round(remaining * (w / otherSum));
+      s = remaining - w;
+    }
+  } else if (activeSlider === 'wants') {
+    const remaining = 100 - w;
+    const otherSum = n + s;
+    if (otherSum === 0) {
+      n = Math.round(remaining / 2);
+      s = remaining - n;
+    } else {
+      n = Math.round(remaining * (n / otherSum));
+      s = remaining - n;
+    }
+  } else {
+    const remaining = 100 - s;
+    const otherSum = n + w;
+    if (otherSum === 0) {
+      n = Math.round(remaining / 2);
+      w = remaining - n;
+    } else {
+      n = Math.round(remaining * (n / otherSum));
+      w = remaining - n;
+    }
+  }
+
+  n = Math.max(0, n);
+  w = Math.max(0, w);
+  s = Math.max(0, s);
+
+  const total = n + w + s;
+  if (total !== 100) {
+    const diff = 100 - total;
+    if (activeSlider === 'needs') {
+      if (w + diff >= 0) w += diff;
+      else s += diff;
+    } else if (activeSlider === 'wants') {
+      if (n + diff >= 0) n += diff;
+      else s += diff;
+    } else {
+      if (n + diff >= 0) n += diff;
+      else w += diff;
+    }
+  }
+
+  return { needs: n, wants: w, savings: s };
+}
+
+export function computeMonthlySpent(expenses = [], referenceDate = null) {
+  const spent = { Needs: 0, Wants: 0, Savings: 0 };
+  getCurrentMonthExpenses(expenses, referenceDate).forEach((x) => {
+    if (spent[x.bucket] !== undefined) {
+      spent[x.bucket] += Number(x.amount || 0);
+    }
+  });
+  return spent;
+}
+
+export function computeDashboardSummary(profile, expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  const baseIncome = Number(profile?.income || 0);
+  const monthlyCredits = getMonthlyCredits(expenses, ref);
+  const income = baseIncome + monthlyCredits;
+  const splits = profile?.budgetSplits || { needs: 50, wants: 30, savings: 20 };
+
+  const spent = computeMonthlySpent(expenses, ref);
+  const totalSpent = spent.Needs + spent.Wants;
+  const totalSaved = spent.Savings;
+  const remaining = income - (totalSpent + totalSaved);
+
+  const daysInMonth = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + 1, 0)).getUTCDate();
+  const remainingDays = Math.max(1, daysInMonth - ref.getUTCDate() + 1);
+
+  const buckets = {};
+  ['Needs', 'Wants', 'Savings'].forEach((b) => {
+    const splitPct = Number(splits[b.toLowerCase()] || 0);
+    const limitAmt = income * (splitPct / 100);
+    const bSpent = spent[b];
+    const bRemaining = limitAmt - bSpent;
+    const pctUsed = limitAmt > 0 ? Math.min(100, (bSpent / limitAmt) * 100) : 0;
+    const actualSplitPct = income > 0 ? Math.round((bSpent / income) * 100) : 0;
+    const dailyAllowance = b !== 'Savings' && bRemaining > 0 ? Math.round(bRemaining / remainingDays) : 0;
+
+    buckets[b] = {
+      splitPercent: splitPct,
+      targetLimit: Number(limitAmt.toFixed(2)),
+      spent: Number(bSpent.toFixed(2)),
+      remaining: Number(bRemaining.toFixed(2)),
+      percentUsed: Number(pctUsed.toFixed(2)),
+      actualSplitPct,
+      dailyAllowance,
+      remainingDays,
+    };
+  });
+
+  return {
+    effectiveIncome: Number(income.toFixed(2)),
+    baseIncome: Number(baseIncome.toFixed(2)),
+    monthlyCredits: Number(monthlyCredits.toFixed(2)),
+    totalSpent: Number(totalSpent.toFixed(2)),
+    totalSaved: Number(totalSaved.toFixed(2)),
+    remaining: Number(remaining.toFixed(2)),
+    savedPercent: income > 0 ? Math.round((totalSaved / income) * 100) : 0,
+    spentPercent: income > 0 ? Math.round((totalSpent / income) * 100) : 0,
+    buckets,
+  };
+}
+
+export function computeGoalProgress(goal, effectiveInc, savingsSplit, expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  const name = String(goal.name || '');
+  const target = Number(goal.target || 0);
+  const linkedPct = Number(goal.linkedSplitPercent || 0);
+
+  const injections = expenses
+    .filter((x) => x.bucket === 'Savings' && x.note && String(x.note).includes(`Goal Injection: ${name}`))
+    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+
+  const createdD = parseIsoDate(goal.createdAt) || ref;
+  const diffMonths =
+    (ref.getUTCFullYear() - createdD.getUTCFullYear()) * 12 + (ref.getUTCMonth() - createdD.getUTCMonth());
+  const activeMonths = Math.max(1, diffMonths + 1);
+
+  const monthlyRate = effectiveInc * (savingsSplit / 100) * (linkedPct / 100);
+  const accumulated = Math.min(target, Math.round(injections + monthlyRate * activeMonths));
+  const pctComplete = target > 0 ? Math.min(100, (accumulated / target) * 100) : 0;
+  const remaining = Math.max(0, target - accumulated);
+
+  let estimatedMonths = null;
+  if (remaining <= 0) estimatedMonths = 0;
+  else if (monthlyRate > 0) estimatedMonths = Math.ceil(remaining / monthlyRate);
+
+  return {
+    id: goal.id,
+    name,
+    target,
+    linkedSplitPercent: linkedPct,
+    createdAt: goal.createdAt,
+    activeMonths,
+    monthlyRate: Number(monthlyRate.toFixed(2)),
+    accumulated,
+    percentComplete: Math.round(pctComplete),
+    estimatedMonths,
+  };
+}
+
+export function computeInvestmentSummary(
+  profile,
+  expenses = [],
+  referenceDate = null,
+  assetTypes = DEFAULT_INVESTMENT_ASSET_TYPES,
+) {
+  const ref = getRefUtcDate(referenceDate);
+  const income = effectiveIncome(profile?.income || 0, expenses, ref);
+  const holdingsMap = new Map();
+  let monthlyRate = 0;
+  const allocationByType = {};
+  assetTypes.forEach((t) => {
+    allocationByType[t] = 0;
+  });
+
+  expenses.forEach((exp) => {
+    if (exp.bucket === 'Savings' && exp.isInvestment) {
+      let type = exp.assetType || 'Others';
+      if (allocationByType[type] === undefined) type = 'Others';
+      const name = (exp.note || '').trim() || type;
+      const amt = Number(exp.amount || 0);
+      const key = `${type}_${name}`;
+
+      if (!holdingsMap.has(key)) {
+        holdingsMap.set(key, { name, type, amount: 0, lastDate: exp.date || '' });
+      }
+      const item = holdingsMap.get(key);
+      item.amount += amt;
+      if ((exp.date || '') > item.lastDate) item.lastDate = exp.date || '';
+
+      allocationByType[type] += amt;
+      if (isSameMonth(exp.date, ref)) monthlyRate += amt;
+    }
+  });
+
+  const holdings = Array.from(holdingsMap.values()).sort((a, b) => b.amount - a.amount);
+  const totalPortfolio = holdings.reduce((acc, h) => acc + h.amount, 0);
+  const investedPercent = income > 0 ? Math.round((monthlyRate / income) * 100) : 0;
+
+  const r = 0.12 / 12;
+  const n5 = 60;
+  const lumpSum5 = totalPortfolio * Math.pow(1 + r, n5);
+  const sip5 = monthlyRate > 0 ? monthlyRate * ((Math.pow(1 + r, n5) - 1) / r) * (1 + r) : 0;
+  const projected5Yr = Math.round(lumpSum5 + sip5);
+
+  return {
+    totalPortfolio,
+    monthlyRate,
+    investedPercent,
+    projected5Yr,
+    holdings,
+  };
+}
+
+export function computeMonthlyAudit(profile, expenses = [], referenceDate = null) {
+  const ref = getRefUtcDate(referenceDate);
+  const income = effectiveIncome(profile?.income || 0, expenses, ref);
+  const splits = profile?.budgetSplits || { needs: 50, wants: 30, savings: 20 };
+  const spent = computeMonthlySpent(expenses, ref);
+
+  let score = 100;
+  ['Needs', 'Wants', 'Savings'].forEach((b) => {
+    const targetAmt = income * (Number(splits[b.toLowerCase()] || 0) / 100);
+    const actualAmt = spent[b];
+    const variance = actualAmt - targetAmt;
+    if (variance > 0 && targetAmt > 0) {
+      score -= Math.round((variance / targetAmt) * 30);
+    } else if (variance < 0 && b === 'Savings' && targetAmt > 0) {
+      score -= Math.round((Math.abs(variance) / targetAmt) * 20);
+    }
+  });
+
+  score = Math.max(0, Math.min(100, score));
+  let status = 'COMPLIANT';
+  if (score < 70) status = 'NON-COMPLIANT';
+  else if (score < 90) status = 'WARNING';
+
+  return {
+    effectiveIncome: income,
+    totalSpent: spent.Needs + spent.Wants,
+    totalSaved: spent.Savings,
+    score,
+    status,
+  };
+}
+
+export function computeSubscriptionsSummary(
+  subscriptions = [],
+  expenses = [],
+  wantsBudget = 0,
+  referenceDate = null,
+) {
+  const ref = getRefUtcDate(referenceDate);
+  const merged = subscriptions.map((s) => ({ ...s, isFromExpenses: false }));
+  const seen = new Set(merged.map((s) => String(s.name || '').toLowerCase()));
+
+  expenses.forEach((x) => {
+    if (!isSameMonth(x.date, ref)) return;
+    const note = String(x.note || '');
+    const isSubLike =
+      Boolean(x.isRecurring) ||
+      x.category === 'OTT Subscriptions' ||
+      note.toLowerCase().includes('subscription');
+    if (!isSubLike) return;
+
+    let name = note || x.category || 'Subscription';
+    if (name.startsWith('Subscription: ')) name = name.replace('Subscription: ', '');
+    if (name.startsWith('AutoSMS: ')) name = name.replace('AutoSMS: ', '');
+
+    if (!seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      const parsed = parseIsoDate(x.date);
+      merged.push({
+        id: x.id,
+        name,
+        cost: Number(x.amount || 0),
+        billingDate: parsed ? parsed.getUTCDate() : 1,
+        lastUsedDate: x.date,
+        isFromExpenses: true,
+      });
+    }
+  });
+
+  const daysInM = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + 1, 0)).getUTCDate();
+  const day = ref.getUTCDate();
+
+  let forgottenCount = 0;
+  let monthlyDrain = 0;
+  const enriched = merged.map((s) => {
+    const cost = Number(s.cost || 0);
+    monthlyDrain += cost;
+    const lastUsed = parseIsoDate(s.lastUsedDate) || ref;
+    const daysUnused = Math.abs(Math.round((ref.getTime() - lastUsed.getTime()) / (1000 * 60 * 60 * 24)));
+    const isForgotten = daysUnused > 30;
+    if (isForgotten) forgottenCount += 1;
+
+    const bDay = Number(s.billingDate || 1);
+    const daysUntilRenewal = bDay >= day ? bDay - day : daysInM - day + bDay;
+    return { ...s, cost, isForgotten, daysUntilRenewal };
+  });
+
+  const upcoming = [...enriched].sort((a, b) => a.daysUntilRenewal - b.daysUntilRenewal);
+  const nextRenewal = upcoming.length
+    ? { name: upcoming[0].name, cost: upcoming[0].cost, daysLeft: upcoming[0].daysUntilRenewal }
+    : null;
+
+  return {
+    subscriptions: enriched,
+    monthlyDrain,
+    wantsBudgetPercent: wantsBudget > 0 ? Math.round((monthlyDrain / wantsBudget) * 100) : 0,
+    forgottenCount,
+    nextRenewal,
+    upcomingWithin3Days: upcoming
+      .filter((s) => s.daysUntilRenewal <= 3)
+      .map((s) => ({ name: s.name, cost: s.cost, daysLeft: s.daysUntilRenewal })),
+  };
+}
+
+export function evaluateBudgetAlerts(profile, expenses = [], subscriptions = [], referenceDate = null) {
+  if (!profile) return [];
+  const ref = getRefUtcDate(referenceDate);
+  const income = effectiveIncome(profile.income || 0, expenses, ref);
+  const splits = profile.budgetSplits || { needs: 50, wants: 30, savings: 20 };
+  const spent = computeMonthlySpent(expenses, ref);
+  const isMidMonth = ref.getUTCDate() <= 15;
+  const alerts = [];
+
+  const uncatCount = expenses.filter(
+    (x) => x.bucket === 'Uncategorized' || x.category === 'Uncategorized',
+  ).length;
+  if (uncatCount > 0) {
+    alerts.push({
+      kind: 'uncategorized',
+      severity: 'warning',
+      icon: 'help-circle',
+      count: uncatCount,
+    });
+  }
+
+  ['Needs', 'Wants'].forEach((b) => {
+    const limitAmt = income * (Number(splits[b.toLowerCase()] || 0) / 100);
+    if (limitAmt <= 0) return;
+    const pct = (spent[b] / limitAmt) * 100;
+
+    if (pct >= 100) {
+      alerts.push({
+        kind: 'threshold',
+        bucket: b,
+        pct: 100,
+        severity: 'danger',
+        icon: 'alert-octagon',
+        isMidMonth,
+        dayOfMonth: ref.getUTCDate(),
+      });
+    } else if (pct >= 95) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 95, severity: 'danger', icon: 'alert-octagon' });
+    } else if (pct >= 90) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 90, severity: 'danger', icon: 'alert-octagon' });
+    } else if (pct >= 80) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 80, severity: 'warning', icon: 'alert-triangle' });
+    } else if (pct >= 70) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 70, severity: 'warning', icon: 'alert-triangle' });
+    } else if (pct >= 50) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 50, severity: 'warning', icon: 'alert-triangle' });
+    } else if (pct >= 30) {
+      alerts.push({ kind: 'threshold', bucket: b, pct: 30, severity: 'info', icon: 'info' });
+    }
+  });
+
+  const subsSummary = computeSubscriptionsSummary(subscriptions, expenses, 0, ref);
+  subsSummary.upcomingWithin3Days.forEach((sub) => {
+    alerts.push({
+      kind: 'renewal',
+      severity: 'info',
+      icon: 'bell',
+      name: sub.name,
+      cost: sub.cost,
+      daysLeft: sub.daysLeft,
+    });
+  });
+
+  return alerts;
+}

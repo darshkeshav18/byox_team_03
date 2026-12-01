@@ -1,0 +1,325 @@
+import React, { useRef, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Eye,
+  EyeOff,
+  Info,
+  PieChart,
+  PiggyBank,
+  Plus,
+  Receipt,
+} from 'lucide-react';
+import {
+  computeDashboardSummary,
+  formatDate,
+  formatNumber,
+  getCurrentMonthExpenses,
+} from '../lib/budgetMath.js';
+
+export default function DashboardTab({
+  profile,
+  expenses,
+  hideBalance,
+  onToggleBalanceVisibility,
+  onRefresh,
+  onQuickAction,
+  onViewAllTransactions,
+}) {
+  const containerRef = useRef(null);
+  const touchStartY = useRef(0);
+  const [ptrState, setPtrState] = useState('idle'); // idle | release | syncing
+
+  if (!profile) return null;
+
+  const summary = computeDashboardSummary(profile, expenses);
+  const recentTxns = [...getCurrentMonthExpenses(expenses)]
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, 5);
+
+  const handleTouchStart = (e) => {
+    if (containerRef.current && containerRef.current.scrollTop === 0) {
+      touchStartY.current = e.touches[0].pageY;
+    } else {
+      touchStartY.current = 0;
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (!touchStartY.current) return;
+    const dist = e.touches[0].pageY - touchStartY.current;
+    if (dist > 50) setPtrState('release');
+  };
+
+  const handleTouchEnd = () => {
+    if (ptrState === 'release') {
+      setPtrState('syncing');
+      if (onRefresh) onRefresh();
+      setTimeout(() => {
+        setPtrState('idle');
+        touchStartY.current = 0;
+      }, 1000);
+    } else {
+      setPtrState('idle');
+      touchStartY.current = 0;
+    }
+  };
+
+  const bucketDescriptions = {
+    Needs: 'Essentials, Rent, EMIs, Groceries',
+    Wants: 'Dining, Swiggy, Shopping, OTT',
+    Savings: 'SIP, Investments, Goals',
+  };
+
+  return (
+    <div
+      id="tab-dashboard"
+      ref={containerRef}
+      className="tab-content active"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
+      <div
+        id="pull-to-refresh-indicator"
+        className={`pull-to-refresh-container ${ptrState !== 'idle' ? 'active' : ''}`}
+      >
+        <div className="pull-to-refresh-spinner" />
+        <span>{ptrState === 'syncing' ? 'Syncing...' : 'Pull to refresh...'}</span>
+      </div>
+
+      {/* Balance & Summary Metrics */}
+      <div className="dashboard-top-grid">
+        <div className="card grand-balance-card">
+          <div className="balance-card-header">
+            <span>Available Balance</span>
+            <span
+              id="balance-toggle-eye"
+              onClick={onToggleBalanceVisibility}
+              style={{ opacity: 0.85, cursor: 'pointer', display: 'inline-flex' }}
+              role="button"
+              tabIndex={0}
+              aria-label="Toggle balance visibility"
+            >
+              {hideBalance ? <EyeOff size={16} /> : <Eye size={16} />}
+            </span>
+          </div>
+          <h1 className="balance-amount" id="dash-remaining-balance">
+            {hideBalance ? '••••••' : `₹${formatNumber(summary.remaining)}`}
+          </h1>
+          <p className="account-number">Account no: ••• ••• xxxx</p>
+          <div className="balance-actions">
+            <button
+              type="button"
+              className="btn balance-btn"
+              style={{ width: '100%' }}
+              onClick={() => onQuickAction('income')}
+            >
+              <Plus size={14} /> Add Money
+            </button>
+          </div>
+        </div>
+
+        <div className="metrics-side-grid" style={{ gridTemplateRows: 'repeat(3, 1fr)', height: '100%' }}>
+          <div className="card metric-card metric-income" style={{ borderLeft: '4px solid var(--color-needs)' }}>
+            <span className="metric-label">Monthly Income</span>
+            <span className="metric-value" id="dash-monthly-income" style={{ color: 'var(--color-needs)' }}>
+              ₹{formatNumber(summary.effectiveIncome)}
+            </span>
+            <span className="metric-subtext" id="dash-base-income">
+              Base: ₹{formatNumber(summary.baseIncome)}
+            </span>
+          </div>
+          <div className="card metric-card metric-income">
+            <span className="metric-label">Total Saved</span>
+            <span className="metric-value" id="dash-total-saved">
+              ₹{formatNumber(summary.totalSaved)}
+            </span>
+            <span className="metric-subtext" id="dash-saved-percent">
+              {summary.savedPercent}% of income saved
+            </span>
+          </div>
+          <div className="card metric-card metric-spent">
+            <span className="metric-label">Total Spent</span>
+            <span className="metric-value" id="dash-total-spent">
+              ₹{formatNumber(summary.totalSpent)}
+            </span>
+            <span className="metric-subtext" id="dash-spent-percent">
+              {summary.spentPercent}% of income spent
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Actions Grid */}
+      <div className="quick-actions-section">
+        <h3>Quick Actions</h3>
+        <div className="quick-actions-grid">
+          <div className="quick-action-card" onClick={() => onQuickAction('expense')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(99, 102, 241, 0.1)', color: 'var(--color-accent)' }}
+            >
+              <Plus size={20} />
+            </div>
+            <span>Log Spend</span>
+          </div>
+          <div className="quick-action-card" onClick={() => onQuickAction('subscription')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(244, 63, 94, 0.1)', color: 'var(--color-wants)' }}
+            >
+              <Receipt size={20} />
+            </div>
+            <span>Add Bill</span>
+          </div>
+          <div className="quick-action-card" onClick={() => onQuickAction('goal')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(6, 182, 212, 0.1)', color: 'var(--color-savings)' }}
+            >
+              <PiggyBank size={20} />
+            </div>
+            <span>Add Goal</span>
+          </div>
+          <div className="quick-action-card" onClick={() => onQuickAction('insights')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(249, 115, 22, 0.1)', color: 'var(--color-investments)' }}
+            >
+              <PieChart size={20} />
+            </div>
+            <span>Analytics</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Allocation Progress Section */}
+      <h2 style={{ fontSize: '1.4rem', marginTop: '0.5rem' }}>Allocation Progress</h2>
+      <div className="buckets-grid">
+        {['Needs', 'Wants', 'Savings'].map((b) => {
+          const info = summary.buckets[b];
+          const lower = b.toLowerCase();
+          const overdrawn = info.remaining < 0;
+          const barClass =
+            info.spent >= info.targetLimit && info.targetLimit > 0
+              ? 'progress-bar danger'
+              : info.spent >= info.targetLimit * 0.8 && info.targetLimit > 0
+              ? 'progress-bar warning'
+              : 'progress-bar';
+
+          return (
+            <div key={b} className={`card bucket-card bucket-${lower}`}>
+              <div className="bucket-header">
+                <div className="bucket-title-group">
+                  <h3>{b}</h3>
+                  <span>{bucketDescriptions[b]}</span>
+                </div>
+                <span className="bucket-percentage-pill" id={`badge-${lower}-pct`}>
+                  {info.splitPercent}% (₹{formatNumber(info.targetLimit)})
+                </span>
+              </div>
+              <div className="bucket-progress-wrapper">
+                <div className="progress-track">
+                  <div
+                    id={`progress-bar-${lower}`}
+                    className={barClass}
+                    style={{ width: `${info.percentUsed}%` }}
+                  />
+                </div>
+                <div className="bucket-details">
+                  <span className="bucket-spent" id={`spent-${lower}`}>
+                    ₹{formatNumber(info.spent)} spent
+                  </span>
+                  <span
+                    className={`bucket-remaining ${overdrawn ? 'exhausted' : ''}`}
+                    id={`remaining-${lower}`}
+                  >
+                    {overdrawn
+                      ? `₹${formatNumber(Math.abs(info.remaining))} overdrawn`
+                      : `₹${formatNumber(info.remaining)} left`}
+                  </span>
+                </div>
+              </div>
+              <div className="daily-recomm-text" id={`recomm-${lower}`}>
+                <Info size={12} />
+                {b === 'Savings' ? (
+                  <span>Linked targets compound balance.</span>
+                ) : (
+                  <span>
+                    Recommended allowance: <strong>₹{formatNumber(info.dailyAllowance)}/day</strong> for{' '}
+                    {info.remainingDays} days.
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Recent Transactions List */}
+      <div className="dashboard-advisor-grid">
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              borderBottom: '1px solid var(--border-color)',
+              paddingBottom: '0.75rem',
+            }}
+          >
+            <h3>Recent Transactions</h3>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
+              onClick={onViewAllTransactions}
+            >
+              View All
+            </button>
+          </div>
+          <div className="recent-transactions-list" id="dash-recent-list">
+            {recentTxns.length === 0 ? (
+              <div
+                style={{
+                  textAlign: 'center',
+                  padding: '2rem',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.875rem',
+                }}
+              >
+                No recent transactions logged
+              </div>
+            ) : (
+              recentTxns.map((exp) => {
+                const isCreditStyle = exp.bucket === 'Savings';
+                return (
+                  <div key={exp.id || `${exp.date}-${exp.amount}-${exp.note}`} className="txn-list-item">
+                    <div className="txn-left">
+                      <div className={`txn-icon-badge ${isCreditStyle ? 'txn-icon-credit' : 'txn-icon-debit'}`}>
+                        {isCreditStyle ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                      </div>
+                      <div className="txn-details">
+                        <h4>{exp.note || exp.category}</h4>
+                        <span>
+                          {formatDate(exp.date)} • {exp.category}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="txn-right">
+                      <span className={`txn-amount ${isCreditStyle ? 'txn-amount-credit' : 'txn-amount-debit'}`}>
+                        {isCreditStyle ? '+' : '-'}₹{formatNumber(exp.amount)}
+                      </span>
+                      <span className="txn-bucket-label">{exp.bucket}</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
