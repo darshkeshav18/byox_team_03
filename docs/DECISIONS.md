@@ -55,3 +55,22 @@ This log records every technical assumption or conservative choice made during t
 - **Canonical Asset Types:** `INVESTMENT_ASSET_TYPES` served from `GET /api/meta/constants` and validated on write (`"Fixed Deposits"`, `"PPF / EPF"`, `"Real Estate"`, etc.) replacing mixed singular/plural variants in original HTML.
 - **Two-Stage Dedupe (`/api/ingest`):** Exact `UNIQUE(user_id, capture_id)` idempotency + `capture_aliases` table wrapping a 5-second capture-timestamp dedupe window.
 - **Admin RBAC (`require_admin`):** DB-backed `is_admin` checked on every request; `totalUsers` includes admins while aggregates (`avgIncome`, `totalExpenses`, `totalSavings`, `professionSplit`, `topCategories`) cover non-admin accounts only.
+
+---
+
+## Phase 7 Decisions (Kotlin Android Slimming)
+
+### 9. `SharedPreferences` Capture Queue (`MoneyWiseQueuePrefs`) vs. Room + `kotlin-kapt`
+- **Decision:** Remove Room (`AppDatabase`, `TransactionDao`, `TransactionEntity`), `kotlin-kapt`, and `TransactionRepository`, replacing offline capture buffering with a compact synchronized JSON queue (`pending_captures` + 25-entry bounded `recent_capture_payloads`) in `ApiClient.kt` backed by `SharedPreferences`.
+- **Reason:** Because the backend now owns full parsing, normalization, and persistent transaction storage, Android only needs a lightweight offline buffer for un-uploaded raw SMS/notification captures and brief late-categorization lookups from the 5-second overlay. Eliminating Room + `kapt` removes schema/migration overhead and significantly shrinks build dependencies.
+- **Alternative Rejected:** Keeping Room + SQLite on Android just to buffer transient capture payloads.
+
+### 10. Minimal `QuickPeek.kt` + 5-Second Client Overlay Suppression
+- **Decision:** Keep all bank-specific parsers and SQLite/Room rules exclusively on FastAPI (`backend/services/bank_parsers.py`), while retaining only a single small file `QuickPeek.kt` (`autoSkipPatterns`, `nonTransactionPatterns`, `trailingBalanceClauseRegex`, debit/credit direction + amount extraction) so the overlay pops up instantly (`"₹<amount> spent"`) offline and dismisses after 5s (`OverlayService.kt`), paired with a 5-second `shouldLaunchOverlayForCapture` window in `ApiClient.kt`.
+- **Reason:** Preserves the exact instant offline overlay UX required by the brief while preventing dual SMS + banking app notifications for the same debit from spawning double overlays; the backend still remains the source of truth for canonical parsing, `capture_id` idempotency, and 5-second capture-timestamp deduplication (`capture_aliases`).
+- **Alternative Rejected:** Waiting on `/api/ingest` network round-trips before showing the overlay (breaks instant & offline behavior) or porting all 5 bank parsers into Kotlin.
+
+### 11. Debug-Only Cleartext HTTP Manifest & Configurable `BuildConfig` URLs
+- **Decision:** Parameterize `BuildConfig.DASHBOARD_URL` (default `"http://10.0.2.2:5173/"`) and optional `BuildConfig.API_BASE_URL` (default `""`) via `-PMONEYWISE_DASHBOARD_URL` / `-PMONEYWISE_API_BASE_URL` or matching environment variables in `android/app/build.gradle`. Place `android:usesCleartextTraffic="true"` exclusively in `android/app/src/debug/AndroidManifest.xml`, omitting it from `src/main/AndroidManifest.xml`.
+- **Reason:** Allows local HTTP testing against an emulator (`10.0.2.2`) or LAN dev server (`http://<LAN_IP>:5173/`) in `debug` builds without shipping hardcoded deployment URLs or allowing insecure HTTP cleartext in `release` APKs.
+- **Alternative Rejected:** Hardcoding a production tunnel/PaaS URL in `MainActivity.kt` or enabling global `usesCleartextTraffic="true"` in `src/main/AndroidManifest.xml`.

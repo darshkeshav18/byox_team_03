@@ -2,7 +2,7 @@
 
 A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/20 budget engine** (*Needs / Wants / Savings*) — migrating the original Node/Express + Vanilla JS application to **Python (FastAPI + SQLAlchemy + Pydantic)**, **React (Vite)**, **Docker**, and a slimmed **Kotlin Android capture companion**.
 
-> **Current Status:** Phases 1–6 (**Backend + Complete React/Vite Frontend**) complete: offline bundled `@fontsource/inter` & `@fontsource/outfit`, all 8 workspace tabs, `chart.js` analytics, PDF/PPTX `dl_token` & print reports, 9-step tour, offline Guest Mode, and RBAC `/admin` Console. **Phase 7 (Kotlin Android slimming)** & **Phase 8 (Docker/compose)** remain.
+> **Current Status:** Phases 1–7 (**Backend + React/Vite Frontend + Slim Kotlin Android Companion**) complete and verified (`pytest`, `Vitest`, `Vite build`, Gradle `testDebugUnitTest` & `assembleDebug`). **Phase 8 (Docker/compose)** remains.
 
 ---
 
@@ -10,6 +10,25 @@ A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/
 
 ```text
 byox_team_03/
+├── android/
+│   ├── app/
+│   │   ├── src/debug/AndroidManifest.xml          # Debug-only usesCleartextTraffic="true" for local LAN/emulator testing
+│   │   ├── src/main/
+│   │   │   ├── java/com/moneywise/
+│   │   │   │   ├── MainActivity.kt                # WebView shell, JS AndroidBridge (JWT), DownloadManager (?dl_token=)
+│   │   │   │   ├── api/ApiClient.kt               # SharedPreferences queue + Bearer JWT /api/ingest upload + 5s overlay check
+│   │   │   │   ├── notifications/
+│   │   │   │   │   ├── QuickPeek.kt               # Minimal instant offline debit/credit amount & auto-skip inspector
+│   │   │   │   │   ├── SmsReceiver.kt             # Capture-only bank SMS broadcast receiver
+│   │   │   │   │   └── NotifListenerService.kt    # Capture-only bank notification listener
+│   │   │   │   ├── overlay/OverlayService.kt      # Instant "₹<amount> spent" Need/Want/Savings overlay (5s timeout)
+│   │   │   │   ├── permissions/PermissionHelper.kt# Overlay + Notification listener permission checks/prompts
+│   │   │   │   └── sync/SyncWorker.kt             # WorkManager flush, savings_warning SMS/notification, WebView reload broadcast
+│   │   │   └── AndroidManifest.xml
+│   │   ├── src/test/java/com/moneywise/notifications/QuickPeekFixtureTest.kt # Shared fixture test suite
+│   │   └── build.gradle                           # Configurable MONEYWISE_DASHBOARD_URL & MONEYWISE_API_BASE_URL
+│   ├── gradlew / gradlew.bat                      # Gradle 8.2 wrapper
+│   └── build.gradle
 ├── backend/
 │   ├── routers/
 │   │   ├── __init__.py
@@ -92,6 +111,7 @@ byox_team_03/
 
 - **Python** `3.12+` and `pip`
 - **Node.js** `20+` (verified on `v24.x`) and `npm`
+- **Java JDK 17** + **Android SDK (API 34, `build-tools;34.0.0`, `platform-tools`)** *(only needed to build/test the Android APK locally)*
 - **Git**
 
 ---
@@ -183,7 +203,38 @@ npm run build
 
 ---
 
+## Building & Testing the Android Companion (Phase 7)
+
+The slimmed Kotlin companion app builds with the repository's Gradle `8.2` wrapper (no Room, `kapt`, or client-side bank parsers).
+
+### 1. Run Unit Tests & Build Debug APK
+By default, `BuildConfig.DASHBOARD_URL` targets `http://10.0.2.2:5173/` (Android emulator host alias). Pass your laptop's LAN IP (or deployed HTTPS URL) when building for a real phone:
+
+```powershell
+cd android
+# Windows PowerShell (override DASHBOARD_URL for a physical phone on the same Wi-Fi):
+.\gradlew.bat testDebugUnitTest assembleDebug "-PMONEYWISE_DASHBOARD_URL=http://<YOUR_LAN_IP>:5173/" --no-daemon --console=plain
+```
+
+Optional override if API & frontend sit on different origins:
+- `-PMONEYWISE_API_BASE_URL=http://<YOUR_LAN_IP>:8000` (or set env vars `MONEYWISE_DASHBOARD_URL` / `MONEYWISE_API_BASE_URL`).
+
+Output APK path (git-ignored): `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### 2. Install on a Physical Phone via USB (`adb`)
+1. Expose Vite + FastAPI to your LAN (e.g., run `uvicorn backend.main:app --host 0.0.0.0 --port 8000` and `npm --prefix frontend run dev -- --host 0.0.0.0 --port 5173`), or use `adb reverse` over USB:
+   ```powershell
+   adb reverse tcp:5173 tcp:5173
+   adb reverse tcp:8000 tcp:8000
+   ```
+   *(With `adb reverse`, you can build with `-PMONEYWISE_DASHBOARD_URL=http://127.0.0.1:5173/`.)*
+2. Enable **Developer Options → USB Debugging** on your Android device and install:
+   ```powershell
+   adb install -r android\app\build\outputs\apk\debug\app-debug.apk
+   ```
+
+---
+
 ## Coming in Upcoming Phases
 
-- **Phase 7 (Android Companion):** Slim Kotlin capture agent with `QuickPeek.kt` (tested against `shared/fixtures/bank_parser_fixtures.json`) + `ApiClient.kt` + WorkManager sync and GitHub Actions APK builds.
-- **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s (Nginx SPA fallback + `/api` proxy) and `docker-compose.yml` with PostgreSQL.
+- **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s (Nginx SPA fallback + `/api` proxy), `docker-compose.yml` with PostgreSQL, and CI APK/test workflows.
