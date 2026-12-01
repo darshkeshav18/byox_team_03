@@ -2,7 +2,7 @@
 
 A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/20 budget engine** (*Needs / Wants / Savings*) — migrating the original Node/Express + Vanilla JS application to **Python (FastAPI + SQLAlchemy + Pydantic)**, **React (Vite)**, **Docker**, and a slimmed **Kotlin Android capture companion**.
 
-> **Current Status:** Phases 1–5 complete (Backend skeleton, relational SQLAlchemy schema + `capture_aliases`, Argon2 + JWT auth, `/api/user/data`, `/api/transaction/add`, 50/30/20 math services, Budgets/Goals/Subscriptions/Meta routers, `bank_parsers.py` + `/api/ingest`, ReportLab PDF & `python-pptx` reports with 60s `dl_token`, and DB-verified admin RBAC + analytics).
+> **Current Status:** Phases 1–5 & **Phase 6a** complete (FastAPI backend + React/Vite app shell, dark/light themes, JWT login/register, `AndroidBridge` wrapper, Dashboard, and shared Vitest math suite). Remaining tabs, modals, Guest Mode, Admin UI, Kotlin slimming, and Docker follow in Phases 6b–8.
 
 ---
 
@@ -44,11 +44,31 @@ byox_team_03/
 │   ├── requirements.txt
 │   ├── schemas.py               # Pydantic v2 schemas
 │   └── security.py              # Argon2 hashing, single-purpose JWTs (access / report_download), require_admin
+├── frontend/
+│   ├── src/
+│   │   ├── bridge/
+│   │   │   └── androidBridge.js # Feature-detected AndroidBridge & forceReloadDashboard wrapper
+│   │   ├── components/          # AuthScreen, OnboardingScreen, Sidebar, MobileHeader/NavBar, AlertsDeck, DashboardTab, ToastContainer
+│   │   ├── lib/
+│   │   │   ├── __tests__/
+│   │   │   │   └── budgetMathAndBridge.test.js # Vitest suite for shared fixtures + AndroidBridge
+│   │   │   ├── api.js           # JWT API client (relative /api/... routes)
+│   │   │   ├── budgetMath.js    # Deterministic 50/30/20, goal, investment, subscription & formatting helpers
+│   │   │   └── constants.js     # Synced canonical assetTypes, categories & thresholds
+│   │   ├── styles/
+│   │   │   └── style.css        # Dark/light CSS variables & responsive layout (zero CDN)
+│   │   ├── App.jsx              # Root shell, JWT sync, theme state, pathname switch (/ & /admin)
+│   │   └── main.jsx
+│   ├── index.html
+│   ├── package.json             # Exact pinned versions (no CDN dependencies)
+│   ├── package-lock.json
+│   └── vite.config.js           # Proxies /api/* and /health to http://localhost:8000
 ├── shared/
 │   └── fixtures/
 │       ├── bank_parser_fixtures.json  # Anonymized shared fixtures for bank_parsers.py & QuickPeek.kt
 │       └── budget_math_fixtures.json  # Shared fixtures for Python (pytest) & React Guest Mode (Vitest)
 ├── docs/
+│   ├── parity/phase6a/          # Side-by-side synthetic visual parity screenshots (Original vs React)
 │   ├── samples/                 # Synthetic sample PDF/PPTX outputs (no real user data)
 │   ├── screenshots/             # Reference screenshots from the original app
 │   ├── FEATURES.md              # Complete feature inventory, formulas & fixed quirks
@@ -63,6 +83,7 @@ byox_team_03/
 ## Prerequisites
 
 - **Python** `3.12+` and `pip`
+- **Node.js** `20+` (verified on `v24.x`) and `npm`
 - **Git**
 
 ---
@@ -99,11 +120,7 @@ uvicorn backend.main:app --reload --port 8000
 
 - **API Base URL:** `http://localhost:8000`
 - **Interactive API Docs (Swagger):** `http://localhost:8000/docs`
-- **Health Check:**
-  ```bash
-  curl http://localhost:8000/health
-  # {"status":"ok","environment":"development","database":"connected"}
-  ```
+- **Health Check:** `curl http://localhost:8000/health`
 
 ### 4. Creating & Managing Admin Users
 
@@ -122,40 +139,44 @@ Register your user account normally (`POST /api/auth/register`), then promote it
 
 > **Security Note (`ADMIN_USERNAMES` & Public Deployments):** Startup sync only promotes **already-existing** users listed in `ADMIN_USERNAMES` and never auto-promotes during `/api/auth/register` or `/api/auth/login`. On any public deployment, leave `ADMIN_USERNAMES` empty (or promote only after the account is registered) to avoid username-squatting risks, and always manage admins via `python -m backend.cli promote-admin <username>`.
 
-### 5. Run Tests (`pytest`)
-Runs all backend unit, API, parser, dedupe, report, admin RBAC, and shared fixture tests:
+### 5. Run Backend Tests (`pytest`)
 ```bash
 pytest -v
 ```
 
 ---
 
-## Available Backend Endpoints (Current)
+## Running the Frontend (Vite + React)
 
-| Method | Endpoint | Auth | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/health` | None | App & database connectivity check |
-| `GET` | `/api/meta/constants` | None | Canonical `assetTypes`, `categoriesMapping`, and `warningThresholds` |
-| `POST` | `/api/auth/register` | None | Register user (Argon2 hash) and issue JWT |
-| `POST` | `/api/auth/login` | None | Verify credentials and issue JWT |
-| `GET` | `/api/user/data` | `Bearer <jwt>` | Reassemble profile, expenses, investments, subscriptions, goals & preferences |
-| `POST` | `/api/user/data` | `Bearer <jwt>` | Split & persist user state across normalized SQLAlchemy tables |
-| `POST` | `/api/transaction/add` | `Bearer <jwt>` | Add or 5s-dedupe update a single transaction |
-| `POST` | `/api/ingest` | `Bearer <jwt>` | Parse raw SMS/notification, apply `capture_id` + 5s dedupe, return `savings_warning` |
-| `GET` | `/api/budgets/summary` | `Bearer <jwt>` | Unified dashboard, investments, analytics, monthly audit, and alert metrics |
-| `PUT` | `/api/budgets/splits` | `Bearer <jwt>` | Update monthly income and 50/30/20 splits |
-| `POST` | `/api/budgets/splits/normalize` | None | Auto-balance 50/30/20 sliders to 100% |
-| `GET/POST/PUT/DELETE` | `/api/goals` | `Bearer <jwt>` | Savings goals CRUD, 100% split cap check, and `/contribute` |
-| `GET/POST/PUT/DELETE` | `/api/subscriptions` | `Bearer <jwt>` | Merged recurring subscriptions CRUD and `/mark-used` |
-| `POST` | `/api/report/token` | `Bearer <jwt>` | Issue 60s single-purpose `dl_token` for report downloads |
-| `GET` | `/api/report/pdf` | `Bearer <jwt>` or `?dl_token=` | Download multi-page dark Personal Audit PDF |
-| `GET` | `/api/report/pptx` | `Bearer <jwt>` or `?dl_token=` | Download 3-slide Monthly Wealth Audit PPTX |
-| `GET` | `/api/admin/analytics` | `Bearer <jwt>` (DB `is_admin`) | Platform-wide `totalUsers` + non-admin-only aggregates |
+With the FastAPI backend running on `http://localhost:8000`:
+
+### 1. Install Dependencies
+```bash
+cd frontend
+npm install
+```
+
+### 2. Start the Vite Dev Server
+```bash
+npm run dev
+```
+
+- **Frontend URL:** `http://localhost:5173`
+- **Vite API Proxy:** `vite.config.js` automatically proxies `/api/*` and `/health` requests to `http://localhost:8000` (or `VITE_API_BASE_URL` if set). Production code uses relative `/api/...` URLs.
+
+### 3. Run Frontend Tests (`Vitest`) & Production Build
+```bash
+# Run shared fixture math & AndroidBridge tests
+npm test
+
+# Build production bundle into frontend/dist/
+npm run build
+```
 
 ---
 
 ## Coming in Upcoming Phases
 
-- **Phase 6 (Frontend):** Vite + React UI matching the original dark/light screens, `Chart.js` analytics, offline Guest Mode (`Vitest` against `shared/fixtures/`), and Android `AndroidBridge` integration.
+- **Phase 6b–6c (Remaining Frontend):** Transactions, Subscriptions, Savings Goals, Investments, Spend Analytics (`Chart.js`), Monthly Audit (PDF/PPTX `dl_token` download), Settings, Uncategorized Spend resolver, all modals, 9-step walkthrough tour, offline Guest Mode, and `/admin` Console.
 - **Phase 7 (Android Companion):** Slim Kotlin capture agent with `QuickPeek.kt` (tested against `shared/fixtures/bank_parser_fixtures.json`) + `ApiClient.kt` + WorkManager sync and GitHub Actions APK builds.
-- **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s and `docker-compose.yml` with PostgreSQL.
+- **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s (Nginx SPA fallback + `/api` proxy) and `docker-compose.yml` with PostgreSQL.
