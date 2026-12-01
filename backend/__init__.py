@@ -1,0 +1,1 @@
+"""MoneyWise FastAPI backend package."""

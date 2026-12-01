@@ -1,0 +1,194 @@
+"""Normalized SQLAlchemy ORM models for MoneyWise."""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.database import Base
+
+
+def utc_now() -> datetime:
+    """Return timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    """Registered user account."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    username_lower: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    profile: Mapped["UserProfile | None"] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    preferences: Mapped["UserPreferences | None"] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    transactions: Mapped[list["Transaction"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    subscriptions: Mapped[list["Subscription"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    goals: Mapped[list["SavingsGoal"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    threshold_warnings: Mapped[list["BudgetThresholdWarning"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserProfile(Base):
+    """User onboarding and 50/30/20 allocation settings."""
+
+    __tablename__ = "user_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    profession: Mapped[str] = mapped_column(String(64), default="Salaried", nullable=False)
+    income: Mapped[float] = mapped_column(Float, default=50000.0, nullable=False)
+    needs_split: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
+    wants_split: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    savings_split: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    banking_connected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sms_consent: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="profile")
+
+
+class UserPreferences(Base):
+    """Notification, theme, privacy, and tour preferences."""
+
+    __tablename__ = "user_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    notify_overspend: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    notify_renewal: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    notify_goals: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    phone_number: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    dark_mode: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    show_tooltips: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    tour_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    hide_balance: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_warned_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="preferences")
+
+
+class BudgetThresholdWarning(Base):
+    """Tracks per-month, per-bucket threshold notifications already emitted."""
+
+    __tablename__ = "budget_threshold_warnings"
+    __table_args__ = (
+        UniqueConstraint("user_id", "month_key", "bucket", "threshold_pct", name="uq_user_month_bucket_pct"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    month_key: Mapped[str] = mapped_column(String(7), index=True, nullable=False)
+    bucket: Mapped[str] = mapped_column(String(16), nullable=False)
+    threshold_pct: Mapped[int] = mapped_column(Integer, nullable=False)
+    triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="threshold_warnings")
+
+
+class Transaction(Base):
+    """Financial transaction (expense, income credit, or investment holding)."""
+
+    __tablename__ = "transactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "capture_id", name="uq_user_capture_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    external_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    txn_type: Mapped[str] = mapped_column(String(16), default="debit", nullable=False)
+    bucket: Mapped[str] = mapped_column(String(32), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    txn_date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_recurring: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_investment: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    asset_type: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    bank: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    available_balance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    capture_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
+    timestamp_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="transactions")
+
+
+class Subscription(Base):
+    """Tracked recurring subscription."""
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    external_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    cost: Mapped[float] = mapped_column(Float, nullable=False)
+    billing_date: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_used_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="subscriptions")
+
+
+class SavingsGoal(Base):
+    """Named savings goal linked to a percentage of the monthly savings split."""
+
+    __tablename__ = "savings_goals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    external_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    target: Mapped[float] = mapped_column(Float, nullable=False)
+    linked_split_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="goals")
