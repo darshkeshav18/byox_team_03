@@ -18,7 +18,7 @@ export default function AlertsDeck({ alerts, onUncategorizedClick }) {
               }}
               onClick={onUncategorizedClick}
             >
-              <HelpCircle size={20} style={{ color: 'var(--color-wants)' }} />
+              <HelpCircle style={{ color: 'var(--color-wants)' }} />
               <div className="alert-card-content">
                 <strong>Uncategorized Spend:</strong> You have {alert.count} transaction(s) requiring allocation. Tap here to categorize.
               </div>
@@ -74,7 +74,7 @@ export default function AlertsDeck({ alerts, onUncategorizedClick }) {
 
           return (
             <div key={`thresh-${alert.bucket}-${idx}`} className={`alert-card alert-card-${alert.severity}`}>
-              <Icon size={20} />
+              <Icon />
               <div className="alert-card-content">{content}</div>
             </div>
           );
@@ -83,7 +83,7 @@ export default function AlertsDeck({ alerts, onUncategorizedClick }) {
         if (alert.kind === 'renewal') {
           return (
             <div key={`ren-${alert.name}-${idx}`} className="alert-card alert-card-info">
-              <Bell size={20} />
+              <Bell />
               <div className="alert-card-content">
                 <strong>Bill Due:</strong> {alert.name} (₹{formatNumber(alert.cost)}) renews in {alert.daysLeft} days.
               </div>

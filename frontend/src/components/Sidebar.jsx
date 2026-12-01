@@ -46,7 +46,7 @@ export default function Sidebar({
           <h2>MoneyWise</h2>
         </div>
         <button type="button" className="btn-icon mobile-close-btn" onClick={onClose}>
-          <X size={20} />
+          <X />
         </button>
       </div>
 
@@ -58,7 +58,7 @@ export default function Sidebar({
             className={`sidebar-link ${activeTab === id ? 'active' : ''}`}
             onClick={() => onSelectTab(id)}
           >
-            <Icon size={18} />
+            <Icon />
             <span>{label}</span>
           </a>
         ))}
@@ -80,10 +80,10 @@ export default function Sidebar({
         </div>
         <div className="footer-actions">
           <button type="button" className="btn-icon" onClick={onToggleTheme} title="Toggle Theme">
-            {darkMode ? <Sun size={18} id="theme-toggle-icon-sidebar" /> : <Moon size={18} id="theme-toggle-icon-sidebar" />}
+            {darkMode ? <Sun id="theme-toggle-icon-sidebar" /> : <Moon id="theme-toggle-icon-sidebar" />}
           </button>
           <button type="button" className="btn-icon" onClick={onLogout} title="Logout">
-            <LogOut size={18} />
+            <LogOut />
           </button>
         </div>
       </div>

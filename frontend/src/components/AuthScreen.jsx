@@ -181,7 +181,7 @@ export default function AuthScreen({ onLogin, onRegister, onGuest, onShowToast }
           style={{ width: '100%' }}
           onClick={onGuest}
         >
-          <UserCheck size={16} /> Continue as Guest
+          <UserCheck style={{ width: '16px' }} /> Continue as Guest
         </button>
       </div>
     </div>

@@ -18,7 +18,7 @@ export default function MobileNavBar({ activeTab, onSelectTab }) {
           className={`mobile-nav-item ${activeTab === id ? 'active' : ''}`}
           onClick={() => onSelectTab(id)}
         >
-          <Icon size={20} />
+          <Icon />
           <span>{label}</span>
         </a>
       ))}

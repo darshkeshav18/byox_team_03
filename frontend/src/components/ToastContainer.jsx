@@ -12,7 +12,7 @@ export default function ToastContainer({ toasts }) {
 
         return (
           <div key={t.id} className={`toast toast-${t.type}`}>
-            <Icon size={18} />
+            <Icon />
             <span>{t.message}</span>
           </div>
         );

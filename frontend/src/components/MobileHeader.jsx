@@ -7,7 +7,7 @@ export default function MobileHeader({ onOpenSidebar, onBellClick, username, onO
   return (
     <header className="mobile-top-header">
       <button type="button" className="btn-icon hamburger-menu-btn" onClick={onOpenSidebar}>
-        <Menu size={20} />
+        <Menu />
       </button>
       <div className="mobile-brand">
         <div className="brand-icon">MW</div>
@@ -15,7 +15,7 @@ export default function MobileHeader({ onOpenSidebar, onBellClick, username, onO
       </div>
       <div className="mobile-profile-actions">
         <button type="button" className="btn-icon notification-bell-btn" onClick={onBellClick}>
-          <Bell size={20} />
+          <Bell />
         </button>
         <div className="mobile-avatar-circle" id="mobile-avatar-initials" onClick={onOpenSettings}>
           {initials}

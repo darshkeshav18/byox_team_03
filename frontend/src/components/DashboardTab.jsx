@@ -101,7 +101,7 @@ export default function DashboardTab({
               tabIndex={0}
               aria-label="Toggle balance visibility"
             >
-              {hideBalance ? <EyeOff size={16} /> : <Eye size={16} />}
+              {hideBalance ? <EyeOff style={{ width: '16px' }} /> : <Eye style={{ width: '16px' }} />}
             </span>
           </div>
           <h1 className="balance-amount" id="dash-remaining-balance">
@@ -115,7 +115,7 @@ export default function DashboardTab({
               style={{ width: '100%' }}
               onClick={() => onQuickAction('income')}
             >
-              <Plus size={14} /> Add Money
+              <Plus style={{ width: '14px' }} /> Add Money
             </button>
           </div>
         </div>
@@ -160,7 +160,7 @@ export default function DashboardTab({
               className="quick-action-icon"
               style={{ background: 'rgba(99, 102, 241, 0.1)', color: 'var(--color-accent)' }}
             >
-              <Plus size={20} />
+              <Plus />
             </div>
             <span>Log Spend</span>
           </div>
@@ -169,7 +169,7 @@ export default function DashboardTab({
               className="quick-action-icon"
               style={{ background: 'rgba(244, 63, 94, 0.1)', color: 'var(--color-wants)' }}
             >
-              <Receipt size={20} />
+              <Receipt />
             </div>
             <span>Add Bill</span>
           </div>
@@ -178,7 +178,7 @@ export default function DashboardTab({
               className="quick-action-icon"
               style={{ background: 'rgba(6, 182, 212, 0.1)', color: 'var(--color-savings)' }}
             >
-              <PiggyBank size={20} />
+              <PiggyBank />
             </div>
             <span>Add Goal</span>
           </div>
@@ -187,7 +187,7 @@ export default function DashboardTab({
               className="quick-action-icon"
               style={{ background: 'rgba(249, 115, 22, 0.1)', color: 'var(--color-investments)' }}
             >
-              <PieChart size={20} />
+              <PieChart />
             </div>
             <span>Analytics</span>
           </div>
@@ -242,7 +242,7 @@ export default function DashboardTab({
                 </div>
               </div>
               <div className="daily-recomm-text" id={`recomm-${lower}`}>
-                <Info size={12} />
+                <Info />
                 {b === 'Savings' ? (
                   <span>Linked targets compound balance.</span>
                 ) : (

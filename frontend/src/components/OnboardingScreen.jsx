@@ -121,7 +121,7 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                       data-type={type}
                       onClick={() => setProfession(type)}
                     >
-                      <Icon size={20} />
+                      <Icon />
                       <span>{type}</span>
                     </div>
                   ))}
@@ -263,7 +263,7 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                 className="btn btn-primary"
                 style={{ width: '100%', marginTop: '1.5rem' }}
               >
-                Continue to Integration <ArrowRight size={16} />
+                Continue to Integration <ArrowRight style={{ width: '16px' }} />
               </button>
             </form>
           </div>
@@ -327,7 +327,7 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                 style={{ flex: 1 }}
                 onClick={() => setStep(1)}
               >
-                <ArrowLeft size={16} /> Back
+                <ArrowLeft style={{ width: '16px' }} /> Back
               </button>
             </div>
           </div>

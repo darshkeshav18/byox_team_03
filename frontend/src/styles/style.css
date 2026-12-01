@@ -216,7 +216,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid transparent;
 }
 
-.sidebar-link i, .sidebar-link svg {
+.sidebar-link i {
   width: 18px;
   height: 18px;
   stroke-width: 2;
@@ -594,7 +594,7 @@ main {
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
 }
 
-.quick-action-icon i, .quick-action-icon svg {
+.quick-action-icon i {
   width: 24px;
   height: 24px;
   stroke-width: 2.5;
@@ -702,7 +702,7 @@ main {
   gap: 0.35rem;
 }
 
-.daily-recomm-text i, .daily-recomm-text svg {
+.daily-recomm-text i {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
@@ -757,7 +757,7 @@ main {
   color: var(--color-wants);
 }
 
-.txn-icon-badge i, .txn-icon-badge svg {
+.txn-icon-badge i {
   stroke-width: 2.5;
 }
 
@@ -1022,10 +1022,12 @@ main {
   text-align: center;
 }
 
-.user-type-btn i, .user-type-btn svg {
-  color: var(--text-secondary);
+.user-type-btn i {
   width: 18px;
   height: 18px;
+}
+.user-type-btn svg, .user-type-btn i {
+  color: var(--text-secondary);
 }
 
 .user-type-btn span {
@@ -1494,7 +1496,7 @@ tr:hover {
 .btn-table-edit:hover { color: var(--color-accent); background-color: rgba(99, 102, 241, 0.1); }
 .btn-table-delete:hover { color: var(--color-danger); background-color: rgba(239, 68, 68, 0.1); }
 
-.btn-table i, .btn-table svg {
+.btn-table i {
   width: 14px;
   height: 14px;
 }
@@ -1510,7 +1512,7 @@ tr:hover {
   text-align: center;
 }
 
-.empty-state i, .empty-state svg {
+.empty-state i {
   width: 44px;
   height: 44px;
   stroke-width: 1.5;
@@ -2024,7 +2026,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
     transition: color var(--transition-fast);
   }
   
-  .mobile-nav-item i, .mobile-nav-item svg {
+  .mobile-nav-item i {
     width: 20px;
     height: 20px;
   }
@@ -2127,7 +2129,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
     height: 48px;
     border-radius: 12px;
   }
-  .quick-action-icon i, .quick-action-icon svg {
+  .quick-action-icon i {
     width: 22px;
     height: 22px;
     stroke-width: 2.5;
