@@ -34,6 +34,8 @@ android/app/build/
 android/local.properties
 *.iml
 *.apk
+*.keystore
+*.jks
 .idea/
 .vscode/
 
