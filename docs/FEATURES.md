@@ -77,8 +77,8 @@ This document records every user-facing feature, calculation formula, background
 
 ### 3.7 Monthly Wealth Audit & Reports (`Monthly Audit`)
 - In-app financial statement showing `COMPLIANT` (`>= 90`), `WARNING` (`70–89`), or `NON-COMPLIANT` (`< 70`) stamp, compliance score out of 100, bucket variance table, and strategic recommendations.
-- **PDF Export (`GET /api/report/pdf`):** Dark-themed (`#05070f`) multi-page passbook PDF (`INR` currency labels for exact parity): Page 1 summary + allocation table + compliance advisory; Page 2+ chronological transaction passbook.
-- **PPTX Export (`GET /api/report/pptx`):** 16:9 3-slide presentation (`₹` currency symbols): Slide 1 title cover; Slide 2 allocation table & health summary; Slide 3 top categories, food delivery aggregate, and audit recommendations.
+- **PDF Export (`GET /api/report/pdf`):** Dark-themed (`#05070f`) multi-page passbook PDF (`INR` currency labels for exact parity): Page 1 summary + allocation table + compliance advisory; Page 2+ chronological transaction passbook. *(Possible future enhancement: adding an Investment Asset Breakdown section using `INVESTMENT_ASSET_TYPES`.)*
+- **PPTX Export (`GET /api/report/pptx`):** 16:9 3-slide presentation (`₹` currency symbols): Slide 1 title cover; Slide 2 allocation table & health summary; Slide 3 top categories, food delivery aggregate, and audit recommendations. *(Authenticated via `Authorization: Bearer <jwt>` or a 60-second single-purpose `?dl_token=...` issued by `POST /api/report/token`.)*
 
 ### 3.8 Settings, Theme, Notifications & Tour
 - Modify Net Income + auto-balancing sliders.
@@ -86,7 +86,9 @@ This document records every user-facing feature, calculation formula, background
 - Dark/Light theme toggle and Indian number formatting (`1,20,000`).
 
 ### 3.9 Admin Console (`/admin`)
-- Authenticated admin view displaying Active User Base, Average Monthly Income, Cumulative Outflows, Cumulative Asset Value, Profession Demographic breakdown, and Top 5 Spending Categories.
+- Protected by `require_admin` (checks DB `is_admin` on every request; returns `403 {"error": "Admin access required"}` for non-admins).
+- **Deliberate Admin Analytics Change:** Because the original app had no `is_admin` concept, `GET /api/admin/analytics` preserves `totalUsers` across all rows in `users` (admins included) and exposes `adminCount` + `nonAdminCount`, while computing all averages, profession demographics, cumulative expenses/savings, and top 5 categories over **non-admin users only**.
+- Admins are promoted/demoted via CLI (`python -m backend.cli promote-admin <username>` / `demote-admin <username>`) or startup sync of already-existing `ADMIN_USERNAMES` (never auto-promoted during `/api/auth/register` or `/api/auth/login`).
 
 ---
 
