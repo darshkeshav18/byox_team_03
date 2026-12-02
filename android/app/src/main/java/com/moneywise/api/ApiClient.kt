@@ -1,8 +1,11 @@
 package com.moneywise.api
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 import com.moneywise.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,34 +28,118 @@ data class SavingsWarning(
 data class FlushOutcome(
     val syncedCount: Int,
     val retryNeeded: Boolean,
+    val authRequired: Boolean = false,
     val savingsWarnings: List<SavingsWarning>,
 )
 
-object ApiClient {
-    private const val AUTH_PREFS = "MoneyWisePrefs"
-    private const val KEY_JWT = "jwt_token"
+interface CaptureStore {
+    fun getJwtToken(): String?
+    fun saveJwtToken(token: String)
+    fun clearJwtToken()
+    fun isAuthRequired(): Boolean
+    fun setAuthRequired(required: Boolean)
+    fun getPendingRaw(): String?
+    fun putPendingRaw(raw: String)
+    fun getHistoryRaw(): String?
+    fun putHistoryRaw(raw: String)
+    fun getLastOverlayRaw(): String?
+    fun putLastOverlayRaw(raw: String)
+}
 
-    private const val QUEUE_PREFS = "MoneyWiseQueuePrefs"
-    private const val KEY_PENDING = "pending_captures"
-    private const val KEY_HISTORY = "recent_capture_payloads"
-    private const val KEY_LAST_OVERLAY = "last_overlay_peek"
+private class AndroidCaptureStore(private val context: Context) : CaptureStore {
+    private val appContext = context.applicationContext
 
-    private val queueLock = Any()
+    private fun encryptedAuthPrefs(): SharedPreferences {
+        // Clear any legacy unencrypted JWT token key if present
+        val legacyPrefs = appContext.getSharedPreferences("MoneyWisePrefs", Context.MODE_PRIVATE)
+        if (legacyPrefs.contains("jwt_token")) {
+            legacyPrefs.edit().remove("jwt_token").apply()
+        }
 
-    fun getJwtToken(context: Context): String? {
-        val prefs = context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
-        val token = prefs.getString(KEY_JWT, null)
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            "MoneyWiseSecureAuthPrefs",
+            masterKeyAlias,
+            appContext,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }
+
+    private fun queuePrefs(): SharedPreferences =
+        appContext.getSharedPreferences("MoneyWiseQueuePrefs", Context.MODE_PRIVATE)
+
+    override fun getJwtToken(): String? {
+        val legacyPrefs = appContext.getSharedPreferences("MoneyWisePrefs", Context.MODE_PRIVATE)
+        val legacyToken = legacyPrefs.getString("jwt_token", null)
+        val securePrefs = encryptedAuthPrefs()
+        if (!legacyToken.isNullOrBlank() && securePrefs.getString("jwt_token", null).isNullOrBlank()) {
+            securePrefs.edit().putString("jwt_token", legacyToken).apply()
+            legacyPrefs.edit().remove("jwt_token").apply()
+        } else if (legacyPrefs.contains("jwt_token")) {
+            legacyPrefs.edit().remove("jwt_token").apply()
+        }
+        val token = securePrefs.getString("jwt_token", null)
         return if (token.isNullOrBlank()) null else token
     }
 
+    override fun saveJwtToken(token: String) {
+        encryptedAuthPrefs().edit().putString("jwt_token", token).apply()
+        queuePrefs().edit().putBoolean("auth_required", false).apply()
+    }
+
+    override fun clearJwtToken() {
+        encryptedAuthPrefs().edit().remove("jwt_token").apply()
+    }
+
+    override fun isAuthRequired(): Boolean = queuePrefs().getBoolean("auth_required", false)
+
+    override fun setAuthRequired(required: Boolean) {
+        queuePrefs().edit().putBoolean("auth_required", required).apply()
+    }
+
+    override fun getPendingRaw(): String? = queuePrefs().getString("pending_captures", null)
+
+    override fun putPendingRaw(raw: String) {
+        queuePrefs().edit().putString("pending_captures", raw).apply()
+    }
+
+    override fun getHistoryRaw(): String? = queuePrefs().getString("recent_capture_payloads", null)
+
+    override fun putHistoryRaw(raw: String) {
+        queuePrefs().edit().putString("recent_capture_payloads", raw).apply()
+    }
+
+    override fun getLastOverlayRaw(): String? = queuePrefs().getString("last_overlay_peek", null)
+
+    override fun putLastOverlayRaw(raw: String) {
+        queuePrefs().edit().putString("last_overlay_peek", raw).apply()
+    }
+}
+
+object ApiClient {
+    private val queueLock = Any()
+
+    fun getJwtToken(context: Context): String? = AndroidCaptureStore(context).getJwtToken()
+
     fun saveJwtToken(context: Context, token: String) {
-        val prefs = context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_JWT, token).apply()
+        AndroidCaptureStore(context).saveJwtToken(token)
     }
 
     fun clearJwtToken(context: Context) {
-        val prefs = context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
-        prefs.edit().remove(KEY_JWT).apply()
+        AndroidCaptureStore(context).clearJwtToken()
+    }
+
+    fun isAuthRequired(context: Context): Boolean = AndroidCaptureStore(context).isAuthRequired()
+
+    fun clearAuthRequired(context: Context) {
+        AndroidCaptureStore(context).setAuthRequired(false)
+    }
+
+    fun hasPendingCaptures(context: Context): Boolean {
+        synchronized(queueLock) {
+            return readArray(AndroidCaptureStore(context).getPendingRaw()).length() > 0
+        }
     }
 
     fun deriveApiBaseUrl(): String {
@@ -65,19 +152,21 @@ object ApiClient {
         return if (authority.isNotEmpty()) "$scheme://$authority" else BuildConfig.DASHBOARD_URL.trimEnd('/')
     }
 
-    /**
-     * Suppress a duplicate overlay card when SMS + app notification arrive within 5s for the
-     * same amount and direction, matching the backend's 5-second dedupe window.
-     */
     fun shouldLaunchOverlayForCapture(
         context: Context,
         amount: Double,
         direction: String,
         timestampMs: Long,
+    ): Boolean = shouldLaunchOverlayWithStore(AndroidCaptureStore(context), amount, direction, timestampMs)
+
+    fun shouldLaunchOverlayWithStore(
+        store: CaptureStore,
+        amount: Double,
+        direction: String,
+        timestampMs: Long,
     ): Boolean {
         synchronized(queueLock) {
-            val prefs = context.getSharedPreferences(QUEUE_PREFS, Context.MODE_PRIVATE)
-            val prevRaw = prefs.getString(KEY_LAST_OVERLAY, null)
+            val prevRaw = store.getLastOverlayRaw()
             if (prevRaw != null) {
                 try {
                     val prev = JSONObject(prevRaw)
@@ -95,7 +184,7 @@ object ApiClient {
                 put("direction", direction)
                 put("timestamp", timestampMs)
             }
-            prefs.edit().putString(KEY_LAST_OVERLAY, marker.toString()).apply()
+            store.putLastOverlayRaw(marker.toString())
             return true
         }
     }
@@ -108,11 +197,28 @@ object ApiClient {
         senderOrPackage: String,
         timestampMs: Long,
         category: String? = null,
+    ) = enqueueCaptureWithStore(
+        store = AndroidCaptureStore(context),
+        captureId = captureId,
+        rawText = rawText,
+        sourceType = sourceType,
+        senderOrPackage = senderOrPackage,
+        timestampMs = timestampMs,
+        category = category,
+    )
+
+    fun enqueueCaptureWithStore(
+        store: CaptureStore,
+        captureId: String,
+        rawText: String,
+        sourceType: String,
+        senderOrPackage: String,
+        timestampMs: Long,
+        category: String? = null,
     ) {
         synchronized(queueLock) {
-            val prefs = context.getSharedPreferences(QUEUE_PREFS, Context.MODE_PRIVATE)
-            val queue = readArray(prefs.getString(KEY_PENDING, null))
-            val history = readArray(prefs.getString(KEY_HISTORY, null))
+            val queue = readArray(store.getPendingRaw())
+            val history = readArray(store.getHistoryRaw())
 
             val item = JSONObject().apply {
                 put("capture_id", captureId)
@@ -146,17 +252,17 @@ object ApiClient {
                 if (h.optString("capture_id") != captureId) nextHistory.put(h)
             }
 
-            prefs.edit()
-                .putString(KEY_PENDING, nextQueue.toString())
-                .putString(KEY_HISTORY, nextHistory.toString())
-                .apply()
+            store.putPendingRaw(nextQueue.toString())
+            store.putHistoryRaw(nextHistory.toString())
         }
     }
 
-    fun applyCategoryToCapture(context: Context, captureId: String, category: String) {
+    fun applyCategoryToCapture(context: Context, captureId: String, category: String) =
+        applyCategoryWithStore(AndroidCaptureStore(context), captureId, category)
+
+    fun applyCategoryWithStore(store: CaptureStore, captureId: String, category: String) {
         synchronized(queueLock) {
-            val prefs = context.getSharedPreferences(QUEUE_PREFS, Context.MODE_PRIVATE)
-            val queue = readArray(prefs.getString(KEY_PENDING, null))
+            val queue = readArray(store.getPendingRaw())
             var foundInQueue = false
             for (i in 0 until queue.length()) {
                 val obj = queue.getJSONObject(i)
@@ -166,44 +272,49 @@ object ApiClient {
                 }
             }
             if (foundInQueue) {
-                prefs.edit().putString(KEY_PENDING, queue.toString()).apply()
+                store.putPendingRaw(queue.toString())
                 return
             }
 
             // Capture already uploaded before user tapped overlay button: re-enqueue late categorization
             // with the same capture_id; backend /api/ingest safely upgrades Uncategorized -> category.
-            val history = readArray(prefs.getString(KEY_HISTORY, null))
+            val history = readArray(store.getHistoryRaw())
             for (i in 0 until history.length()) {
                 val h = history.getJSONObject(i)
                 if (h.optString("capture_id") == captureId) {
                     h.put("category", category)
                     queue.put(h)
-                    prefs.edit().putString(KEY_PENDING, queue.toString()).apply()
+                    store.putPendingRaw(queue.toString())
                     return
                 }
             }
         }
     }
 
-    fun flushQueue(context: Context): FlushOutcome {
-        val token = getJwtToken(context)
+    fun flushQueue(context: Context): FlushOutcome =
+        flushQueueWithStore(AndroidCaptureStore(context), "${deriveApiBaseUrl()}/api/ingest")
+
+    fun flushQueueWithStore(store: CaptureStore, endpoint: String): FlushOutcome {
+        val token = store.getJwtToken()
         if (token.isNullOrBlank()) {
-            Log.d("ApiClient", "No JWT present, skipping queue flush.")
-            return FlushOutcome(syncedCount = 0, retryNeeded = false, savingsWarnings = emptyList())
+            val hasPending = synchronized(queueLock) { readArray(store.getPendingRaw()).length() > 0 }
+            if (!hasPending) {
+                return FlushOutcome(syncedCount = 0, retryNeeded = false, authRequired = false, savingsWarnings = emptyList())
+            }
+            return FlushOutcome(syncedCount = 0, retryNeeded = false, authRequired = store.isAuthRequired(), savingsWarnings = emptyList())
         }
 
         val itemsToSend: List<JSONObject> = synchronized(queueLock) {
-            val prefs = context.getSharedPreferences(QUEUE_PREFS, Context.MODE_PRIVATE)
-            val arr = readArray(prefs.getString(KEY_PENDING, null))
+            val arr = readArray(store.getPendingRaw())
             (0 until arr.length()).map { JSONObject(arr.getJSONObject(it).toString()) }
         }
         if (itemsToSend.isEmpty()) {
-            return FlushOutcome(syncedCount = 0, retryNeeded = false, savingsWarnings = emptyList())
+            return FlushOutcome(syncedCount = 0, retryNeeded = false, authRequired = false, savingsWarnings = emptyList())
         }
 
-        val endpoint = "${deriveApiBaseUrl()}/api/ingest"
         var syncedCount = 0
         var retryNeeded = false
+        var authRequired = false
         val warnings = mutableListOf<SavingsWarning>()
         val completedIds = mutableSetOf<String>()
 
@@ -213,8 +324,8 @@ object ApiClient {
             try {
                 conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 10_000
-                    readTimeout = 15_000
+                    connectTimeout = 20_000
+                    readTimeout = 30_000
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $token")
                     doOutput = true
@@ -249,19 +360,21 @@ object ApiClient {
                         )
                     }
                 } else if (code == 401) {
-                    Log.w("ApiClient", "Received HTTP 401 from /api/ingest; clearing invalid JWT.")
-                    clearJwtToken(context)
+                    logWarn("Received HTTP 401 from /api/ingest; preserving queue and requesting re-login.")
+                    store.clearJwtToken()
+                    store.setAuthRequired(true)
+                    authRequired = true
                     break
                 } else if (code in 400..499) {
                     // Malformed client payload: drop from queue rather than looping infinitely.
-                    Log.e("ApiClient", "Rejected capture $captureId with HTTP $code; removing from queue.")
+                    logError("Rejected capture $captureId with HTTP $code; removing from queue.")
                     completedIds.add(captureId)
                 } else {
-                    Log.w("ApiClient", "Server error HTTP $code for capture $captureId; will retry.")
+                    logWarn("Server error HTTP $code for capture $captureId; will retry.")
                     retryNeeded = true
                 }
             } catch (e: Exception) {
-                Log.w("ApiClient", "Network error flushing capture $captureId: ${e.message}")
+                logWarn("Network error flushing capture $captureId: ${e.message}")
                 retryNeeded = true
             } finally {
                 conn?.disconnect()
@@ -270,8 +383,7 @@ object ApiClient {
 
         if (completedIds.isNotEmpty()) {
             synchronized(queueLock) {
-                val prefs = context.getSharedPreferences(QUEUE_PREFS, Context.MODE_PRIVATE)
-                val current = readArray(prefs.getString(KEY_PENDING, null))
+                val current = readArray(store.getPendingRaw())
                 val remaining = JSONArray()
                 for (i in 0 until current.length()) {
                     val obj = current.getJSONObject(i)
@@ -284,11 +396,31 @@ object ApiClient {
                         remaining.put(obj)
                     }
                 }
-                prefs.edit().putString(KEY_PENDING, remaining.toString()).apply()
+                store.putPendingRaw(remaining.toString())
             }
         }
 
-        return FlushOutcome(syncedCount = syncedCount, retryNeeded = retryNeeded, savingsWarnings = warnings)
+        return FlushOutcome(
+            syncedCount = syncedCount,
+            retryNeeded = retryNeeded,
+            authRequired = authRequired,
+            savingsWarnings = warnings,
+        )
+    }
+
+    private fun logWarn(msg: String) {
+        try {
+            Log.w("ApiClient", msg)
+        } catch (_: RuntimeException) {
+            // Ignored under pure JVM unit tests without Android Looper/Log stub
+        }
+    }
+
+    private fun logError(msg: String) {
+        try {
+            Log.e("ApiClient", msg)
+        } catch (_: RuntimeException) {
+        }
     }
 
     private fun readArray(raw: String?): JSONArray {

@@ -6,28 +6,50 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import com.moneywise.api.ApiClient
 import com.moneywise.permissions.PermissionHelper
+import com.moneywise.sync.SyncWorker
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var loadingOverlay: LinearLayout
+    private lateinit var errorOverlay: LinearLayout
+    private lateinit var errorMessageView: TextView
+    private var authPromptShowing = false
 
     private val dashboardUrl: String = BuildConfig.DASHBOARD_URL
 
-    private val reloadReceiver = object : BroadcastReceiver() {
+    private val syncEventsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            runOnUiThread {
-                android.util.Log.d("MainActivity", "Reload broadcast received. Force reloading dashboard WebView.")
-                webView.evaluateJavascript("javascript:if (window.forceReloadDashboard) { window.forceReloadDashboard(); }", null)
+            when (intent?.action) {
+                SyncWorker.ACTION_RELOAD_DASHBOARD -> runOnUiThread {
+                    android.util.Log.d("MainActivity", "Reload broadcast received. Force reloading dashboard WebView.")
+                    webView.evaluateJavascript("javascript:if (window.forceReloadDashboard) { window.forceReloadDashboard(); }", null)
+                }
+                SyncWorker.ACTION_AUTH_EXPIRED -> runOnUiThread {
+                    promptReLoginIfRequired()
+                }
             }
         }
     }
@@ -35,18 +57,63 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0F19"))
+        }
+
         webView = WebView(this)
-        setContentView(webView)
+        rootLayout.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        loadingOverlay = buildLoadingOverlay()
+        errorOverlay = buildErrorOverlay()
+        rootLayout.addView(loadingOverlay)
+        rootLayout.addView(errorOverlay)
+        setContentView(rootLayout)
 
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        settings.mixedContentMode = if (BuildConfig.DEBUG) {
+            WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        } else {
+            WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
 
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 return false
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                errorOverlay.visibility = View.GONE
+                loadingOverlay.visibility = View.VISIBLE
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                loadingOverlay.visibility = View.GONE
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    loadingOverlay.visibility = View.GONE
+                    val desc = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "Server may still be starting up"
+                    errorMessageView.text = "Unable to connect to MoneyWise ($desc).\nPlease check your internet connection and tap Retry."
+                    errorOverlay.visibility = View.VISIBLE
+                }
             }
         }
 
@@ -76,15 +143,109 @@ class MainActivity : AppCompatActivity() {
 
         requestAppPermissions()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(
-                reloadReceiver,
-                IntentFilter("com.moneywise.ACTION_RELOAD_DASHBOARD"),
-                RECEIVER_NOT_EXPORTED,
-            )
-        } else {
-            registerReceiver(reloadReceiver, IntentFilter("com.moneywise.ACTION_RELOAD_DASHBOARD"))
+        val filter = IntentFilter().apply {
+            addAction(SyncWorker.ACTION_RELOAD_DASHBOARD)
+            addAction(SyncWorker.ACTION_AUTH_EXPIRED)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(syncEventsReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(syncEventsReceiver, filter)
+        }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        finish()
+                    }
+                }
+            },
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        promptReLoginIfRequired()
+    }
+
+    private fun buildLoadingOverlay(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setPadding(48, 48, 48, 48)
+            addView(ProgressBar(this@MainActivity))
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = "Connecting to MoneyWise...\nFirst launch may take a few seconds if the server is waking up."
+                    setTextColor(Color.parseColor("#E5E7EB"))
+                    textSize = 15f
+                    gravity = Gravity.CENTER
+                    setPadding(0, 32, 0, 0)
+                },
+            )
+        }
+    }
+
+    private fun buildErrorOverlay(): LinearLayout {
+        errorMessageView = TextView(this).apply {
+            text = "Unable to connect to MoneyWise. Please try again."
+            setTextColor(Color.parseColor("#D1D5DB"))
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 36)
+        }
+        val retryBtn = Button(this).apply {
+            text = "Retry Connection"
+            setOnClickListener {
+                errorOverlay.visibility = View.GONE
+                loadingOverlay.visibility = View.VISIBLE
+                webView.loadUrl(dashboardUrl)
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setPadding(56, 56, 56, 56)
+            visibility = View.GONE
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = "Connection Timed Out"
+                    setTextColor(Color.WHITE)
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setPadding(0, 0, 0, 16)
+                },
+            )
+            addView(errorMessageView)
+            addView(retryBtn)
+        }
+    }
+
+    private fun promptReLoginIfRequired() {
+        if (authPromptShowing || !ApiClient.isAuthRequired(this)) return
+        authPromptShowing = true
+        AlertDialog.Builder(this)
+            .setTitle("Session Expired")
+            .setMessage(
+                "Your MoneyWise login expired while syncing captures. Offline captures are safely queued and will upload automatically once you sign in again.",
+            )
+            .setCancelable(false)
+            .setPositiveButton("Sign In") { _, _ ->
+                ApiClient.clearAuthRequired(this)
+                authPromptShowing = false
+                webView.evaluateJavascript(
+                    "window.localStorage.removeItem('mw_token'); window.localStorage.removeItem('mw_user');",
+                ) {
+                    webView.loadUrl(dashboardUrl)
+                }
+            }
+            .show()
     }
 
     // JavaScript Interface preserving exact bridge method names and signatures
@@ -92,8 +253,12 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onLoginSuccess(token: String) {
-            ApiClient.saveJwtToken(activity.applicationContext, token)
-            android.util.Log.d("MoneyWiseBridge", "Stored session JWT token from WebView.")
+            val appCtx = activity.applicationContext
+            ApiClient.saveJwtToken(appCtx, token)
+            android.util.Log.d("MoneyWiseBridge", "Stored session JWT securely from WebView.")
+            if (ApiClient.hasPendingCaptures(appCtx)) {
+                SyncWorker.enqueue(appCtx)
+            }
         }
 
         @JavascriptInterface
@@ -136,7 +301,7 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 description = "Critical alerts when user exceeds set budget thresholds"
                 enableLights(true)
-                lightColor = android.graphics.Color.RED
+                lightColor = Color.RED
                 enableVibration(true)
                 vibrationPattern = longArrayOf(100, 200, 300, 400, 500, 400, 300, 200, 400)
             }
@@ -186,19 +351,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
-        }
-    }
-
     override fun onDestroy() {
         try {
-            unregisterReceiver(reloadReceiver)
+            unregisterReceiver(syncEventsReceiver)
         } catch (_: Exception) {
         }
         super.onDestroy()

@@ -11,6 +11,9 @@ def configuredApiBaseUrl = (project.findProperty("MONEYWISE_API_BASE_URL")
         ?: System.getenv("MONEYWISE_API_BASE_URL")
         ?: "").toString()
 
+def allowCleartextTraffic = (!configuredDashboardUrl.toLowerCase().startsWith("https://") &&
+        (project.findProperty("MONEYWISE_ALLOW_CLEARTEXT") ?: "true").toString().toBoolean())
+
 android {
     namespace 'com.moneywise'
     compileSdk 34
@@ -24,6 +27,7 @@ android {
 
         buildConfigField "String", "DASHBOARD_URL", "\"${configuredDashboardUrl.replace('"', '\\"')}\""
         buildConfigField "String", "API_BASE_URL", "\"${configuredApiBaseUrl.replace('"', '\\"')}\""
+        manifestPlaceholders = [allowCleartextTraffic: allowCleartextTraffic.toString()]
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,6 +63,9 @@ dependencies {
 
     // WorkManager for reliable background capture upload & retry
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
+
+    // Encrypted storage for JWT authentication tokens (Android Keystore)
+    implementation 'androidx.security:security-crypto:1.0.0'
 
     // Testing
     testImplementation 'junit:junit:4.13.2'

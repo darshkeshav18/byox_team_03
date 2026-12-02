@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Allow local HTTP testing against dev servers / LAN IP in debug builds only -->
-    <application android:usesCleartextTraffic="true" />
+    <!-- Active only for local HTTP dev builds; automatically false for HTTPS release URLs -->
+    <application android:usesCleartextTraffic="${allowCleartextTraffic}" />
 </manifest>
