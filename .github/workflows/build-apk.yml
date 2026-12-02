@@ -6,7 +6,6 @@ on:
     paths:
       - 'android/**'
       - 'shared/fixtures/bank_parser_fixtures.json'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -23,12 +22,14 @@ jobs:
       - name: Validate MONEYWISE_URL repository variable
         shell: bash
         run: |
-          if [ -z "${MONEYWISE_URL}" ]; then
+          CLEAN_URL="$(printf '%s' "${MONEYWISE_URL}" | tr -d '[:space:]')"
+          if [ -z "${CLEAN_URL}" ]; then
             echo "::error::Missing repository variable MONEYWISE_URL. In GitHub go to Settings -> Secrets and variables -> Actions -> Variables and create MONEYWISE_URL with your live https:// deployment URL."
             exit 1
           fi
-          case "${MONEYWISE_URL}" in
+          case "${CLEAN_URL}" in
             https://*)
+              echo "MONEYWISE_URL=${CLEAN_URL}" >> "$GITHUB_ENV"
               echo "Building HTTPS-only companion APK."
               ;;
             *)
