@@ -8,11 +8,13 @@ from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 _WEAK_JWT_SECRETS = {
     "",
     "dev-only-insecure-secret-change-in-env",
     "change-me-to-a-long-random-secret",
+    "replace-with-32-plus-char-random-secret-before-production",
     "secret",
     "changeme",
     "your-secret-key",
@@ -21,12 +23,40 @@ _WEAK_JWT_SECRETS = {
 }
 
 
+def normalize_database_url(raw_url: str) -> str:
+    """Normalize postgres:// or postgresql:// URLs to use psycopg v3 driver."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or .env."""
 
     app_env: str = "development"
     backend_port: int = 8000
-    database_url: str = "sqlite:///./moneywise.db"
+    database_url: str = Field(
+        default="sqlite:///./moneywise.db",
+        validation_alias=AliasChoices(
+            "DATABASE_URL",
+            "POSTGRES_URL",
+            "database_url",
+            "postgres_url",
+        ),
+    )
+    database_url_unpooled: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "DATABASE_URL_UNPOOLED",
+            "POSTGRES_URL_NON_POOLING",
+            "DIRECT_DATABASE_URL",
+            "database_url_unpooled",
+            "postgres_url_non_pooling",
+        ),
+    )
     jwt_secret_key: str = Field(
         default="dev-only-insecure-secret-change-in-env",
         validation_alias=AliasChoices("JWT_SECRET_KEY", "JWT_SECRET", "jwt_secret_key", "jwt_secret"),
@@ -54,6 +84,11 @@ class Settings(BaseSettings):
         return [u.strip().lower() for u in self.admin_usernames.split(",") if u.strip()]
 
     @property
+    def is_serverless(self) -> bool:
+        """Return True when running inside Vercel serverless runtime."""
+        return os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))
+
+    @property
     def is_production(self) -> bool:
         """Return True when running in production or Vercel deployment runtime."""
         env_name = self.app_env.strip().lower()
@@ -62,6 +97,19 @@ class Settings(BaseSettings):
         if env_name != "test" and (os.getenv("VERCEL_ENV") == "production" or os.getenv("VERCEL") == "1"):
             return True
         return False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    return Settings()
+
+
+def get_direct_database_url(target_settings: Settings | None = None) -> str:
+    """Return unpooled/direct DB URL for Alembic & CLI commands, falling back to DATABASE_URL."""
+    cfg = target_settings or get_settings()
+    raw = cfg.database_url_unpooled.strip() or cfg.database_url.strip()
+    return normalize_database_url(raw)
 
 
 def validate_production_safety(target_settings: Settings | None = None) -> None:
@@ -78,28 +126,35 @@ def validate_production_safety(target_settings: Settings | None = None) -> None:
                 "Unsafe JWT_SECRET / JWT_SECRET_KEY in production: must be set, at least 32 characters, "
                 "and not a placeholder/default value."
             )
-        if (os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))) and cfg.database_url.strip().startswith("sqlite"):
+        if cfg.is_serverless and normalize_database_url(cfg.database_url).startswith("sqlite"):
             raise RuntimeError(
                 "SQLite cannot be used in Vercel serverless production. Configure Postgres via DATABASE_URL."
             )
-
-
-@lru_cache
-def get_settings() -> Settings:
-    """Return cached settings instance."""
-    return Settings()
 
 
 class Base(DeclarativeBase):
     """SQLAlchemy declarative base for all ORM models."""
 
 
-def create_db_engine(database_url: str | None = None):
-    """Create a SQLAlchemy engine configured for SQLite or Postgres."""
-    url = database_url or get_settings().database_url
+def create_db_engine(database_url: str | None = None, *, direct: bool = False):
+    """Create a SQLAlchemy engine safe for SQLite, Docker Postgres, or Neon PgBouncer."""
+    cfg = get_settings()
+    raw_url = database_url or (get_direct_database_url(cfg) if direct else cfg.database_url)
+    url = normalize_database_url(raw_url)
     is_sqlite = url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
-    engine = create_engine(url, connect_args=connect_args, pool_pre_ping=not is_sqlite)
+
+    engine_kwargs: dict = {}
+    if is_sqlite:
+        engine_kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        # Disable psycopg3 automatic server-side prepared statements for PgBouncer transaction pool compatibility
+        engine_kwargs["connect_args"] = {"prepare_threshold": None}
+        if cfg.is_serverless and not direct:
+            engine_kwargs["poolclass"] = NullPool
+        else:
+            engine_kwargs["pool_pre_ping"] = True
+
+    engine = create_engine(url, **engine_kwargs)
 
     if is_sqlite:
         @event.listens_for(engine, "connect")
@@ -116,7 +171,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def init_db(target_engine=None) -> None:
-    """Create all relational tables if they do not exist."""
+    """Create all relational tables directly (intended only for ephemeral SQLite tests & local quick-start)."""
     from backend import models  # noqa: F401
 
     Base.metadata.create_all(bind=target_engine or engine)
