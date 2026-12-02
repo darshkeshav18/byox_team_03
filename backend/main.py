@@ -9,17 +9,19 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.cli import sync_admin_usernames
-from backend.database import SessionLocal, get_db, get_settings, init_db
+from backend.database import SessionLocal, get_db, get_settings, init_db, validate_production_safety
 from backend.routers import admin, auth, budgets, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 
 settings = get_settings()
+validate_production_safety(settings)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize relational tables and sync ADMIN_USERNAMES for existing users on startup."""
+    """Validate runtime safety, initialize tables, and sync existing ADMIN_USERNAMES."""
+    validate_production_safety(get_settings())
     init_db()
     with SessionLocal() as db:
         sync_admin_usernames(db)

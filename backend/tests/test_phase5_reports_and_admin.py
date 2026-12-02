@@ -293,3 +293,52 @@ def test_reports_robustness_zero_many_long_names_and_large_indian_numbers(client
     assert "INR 1,25,000" in all_pages_text
     assert "Transaction Ledger (Passbook View) - Continued" in all_pages_text
     assert "Very Long Synthetic Merchant S..." in all_pages_text
+
+
+def test_dl_token_additional_edge_cases(client_and_session):
+    """Covers expired dl_token on PDF, malformed dl_token, wrong-purpose on PPTX & /api/admin/analytics."""
+    client, _ = client_and_session
+    login_token = _register(client, "dl_edge_user")
+    dl_token = client.post("/api/report/token", headers={"Authorization": f"Bearer {login_token}"}).json()["dl_token"]
+
+    expired_dl = create_download_token(subject="dl_edge_user", public_id="u_edge", expires_delta=timedelta(seconds=-5))
+    assert client.get(f"/api/report/pdf?dl_token={expired_dl}").json() == {"error": "Token expired"}
+    assert client.get("/api/report/pdf?dl_token=not.a.jwt").status_code == 401
+    assert client.get(f"/api/report/pptx?dl_token={login_token}").json() == {"error": "Invalid token purpose"}
+    assert client.get("/api/admin/analytics", headers={"Authorization": f"Bearer {dl_token}"}).status_code == 401
+
+
+def test_production_safety_rejects_weak_jwt_and_wildcard_cors(monkeypatch):
+    """Startup safety guard rejects wildcard CORS, weak/missing/default production JWT secrets, and Vercel SQLite."""
+    from backend.database import Settings, validate_production_safety
+
+    with pytest.raises(RuntimeError, match="wildcard"):
+        validate_production_safety(Settings(app_env="development", cors_origins="*"))
+
+    for bad_secret in ["", "too-short", "dev-only-insecure-secret-change-in-env", "change-me-to-a-long-random-secret"]:
+        with pytest.raises(RuntimeError, match="JWT_SECRET"):
+            validate_production_safety(
+                Settings(app_env="production", jwt_secret_key=bad_secret, cors_origins="https://moneywise.example.com")
+            )
+
+    monkeypatch.setenv("VERCEL", "1")
+    with pytest.raises(RuntimeError, match="SQLite"):
+        validate_production_safety(
+            Settings(
+                app_env="production",
+                database_url="sqlite:///./moneywise.db",
+                jwt_secret_key="0123456789abcdef0123456789abcdef",
+                cors_origins="https://moneywise.example.com",
+            )
+        )
+    monkeypatch.delenv("VERCEL", raising=False)
+
+    # Strong >= 32-char secret + Postgres + strict CORS passes cleanly
+    validate_production_safety(
+        Settings(
+            app_env="production",
+            database_url="postgresql+psycopg://u:p@db:5432/moneywise",
+            jwt_secret_key="0123456789abcdef0123456789abcdef",
+            cors_origins="https://moneywise.example.com",
+        )
+    )

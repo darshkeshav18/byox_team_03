@@ -334,3 +334,80 @@ def test_ingest_savings_warning_and_ignored_otp(client_and_session):
     ).json()
     assert second_spend["status"] == "stored"
     assert second_spend["savings_warning"] is None
+
+
+def test_ingest_all_five_banks_autoskip_and_traps_end_to_end(client_and_session):
+    """Verify /api/ingest handles all 5 bank debits, all 4 autoSkipPatterns, and all trap messages."""
+    client, session_factory = client_and_session
+    headers = _setup_user(client, username="allbanks_user", income=200000, phone="")
+
+    # 1. One qualifying debit per supported bank (SBI, HDFC, Canara, Union Bank, SuperMoney)
+    debit_cases = [
+        c for c in PARSER_FIXTURES["cases"]
+        if c["parser"]["matched"] and c["parser"]["type"] == "debit" and not c["parser"]["autoSkip"]
+    ]
+    assert {c["parser"]["bank"] for c in debit_cases} == {"SBI", "HDFC", "Canara", "Union Bank", "SuperMoney"}
+
+    base_ts = 1796200000000
+    for idx, case in enumerate(debit_cases):
+        res = client.post(
+            "/api/ingest",
+            json={
+                "raw_text": case["raw_text"],
+                "source_type": case["source_type"],
+                "sender_or_package": case["sender_or_package"],
+                "timestamp": base_ts + idx * 10_000,
+                "capture_id": f"cap-bank-{idx}",
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "stored"
+        assert body["action"] == "needs_categorization"
+        assert body["bank"] == case["parser"]["bank"]
+        assert body["amount"] == case["parser"]["amount"]
+
+    # 2. All 4 autoSkipPatterns (refund, cashback, interest, reversal) auto-file cleanly without Uncategorized
+    autoskip_cases = [c for c in PARSER_FIXTURES["cases"] if c["parser"]["autoSkip"]]
+    assert len(autoskip_cases) == 4
+    for idx, case in enumerate(autoskip_cases):
+        res = client.post(
+            "/api/ingest",
+            json={
+                "raw_text": case["raw_text"],
+                "source_type": case["source_type"],
+                "sender_or_package": case["sender_or_package"],
+                "timestamp": base_ts + 200_000 + idx * 10_000,
+                "capture_id": f"cap-skip-{idx}",
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "stored"
+        assert body["action"] == "auto_filed"
+        assert body["bucket"] == "Savings"
+        assert body["category"] == "Other Income"
+
+    # 3. Trap cases (OTP, promo, declined, balance-only) are ignored and create 0 rows
+    trap_cases = [c for c in PARSER_FIXTURES["cases"] if not c["parser"]["matched"]]
+    assert len(trap_cases) == 4
+    for idx, case in enumerate(trap_cases):
+        res = client.post(
+            "/api/ingest",
+            json={
+                "raw_text": case["raw_text"],
+                "source_type": case["source_type"],
+                "sender_or_package": case["sender_or_package"],
+                "timestamp": base_ts + 400_000 + idx * 10_000,
+                "capture_id": f"cap-trap-{idx}",
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "ignored"
+        assert res.json()["id"] is None
+
+    with session_factory() as db:
+        assert db.query(models.Transaction).count() == len(debit_cases) + len(autoskip_cases)
