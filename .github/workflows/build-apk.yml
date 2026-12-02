@@ -1,0 +1,97 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - 'shared/fixtures/bank_parser_fixtures.json'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Publish Android APK
+    runs-on: ubuntu-latest
+    env:
+      MONEYWISE_URL: ${{ vars.MONEYWISE_URL }}
+
+    steps:
+      - name: Validate MONEYWISE_URL repository variable
+        shell: bash
+        run: |
+          if [ -z "${MONEYWISE_URL}" ]; then
+            echo "::error::Missing repository variable MONEYWISE_URL. In GitHub go to Settings -> Secrets and variables -> Actions -> Variables and create MONEYWISE_URL with your live https:// deployment URL."
+            exit 1
+          fi
+          case "${MONEYWISE_URL}" in
+            https://*)
+              echo "Building HTTPS-only companion APK."
+              ;;
+            *)
+              echo "::error::Repository variable MONEYWISE_URL must start with https:// for published APKs."
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute release version tag
+        id: meta
+        shell: bash
+        run: |
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests & build APK
+        shell: bash
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug \
+            "-PMONEYWISE_DASHBOARD_URL=${MONEYWISE_URL}" \
+            "-PMONEYWISE_API_BASE_URL=${MONEYWISE_URL}" \
+            "-PMONEYWISE_ALLOW_CLEARTEXT=false" \
+            --no-daemon --console=plain
+
+      - name: Verify released APK manifest disables cleartext traffic
+        shell: bash
+        run: |
+          MANIFEST="android/app/build/intermediates/merged_manifest/debug/AndroidManifest.xml"
+          if grep -q 'usesCleartextTraffic="true"' "${MANIFEST}"; then
+            echo "::error::usesCleartextTraffic must not be active in the released APK."
+            exit 1
+          fi
+
+      - name: Publish APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.date }}-${{ steps.meta.outputs.short_sha }}-${{ github.run_number }}
+          name: MoneyWise Android APK (v${{ steps.meta.outputs.date }}-${{ steps.meta.outputs.short_sha }})
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          body: |
+            ### MoneyWise Android Companion (`app-debug.apk`)
+            Thin Kotlin capture & WebView companion pointing to your deployed MoneyWise instance.
+
+            **Install Steps (Android 13+):**
+            1. Download `app-debug.apk` below and allow installs from your browser/file manager.
+            2. If Google Play Protect prompts for an unknown app, tap **More details -> Install anyway**.
+            3. Open **MoneyWise** and sign in.
+            4. Grant **Notification Access** and **Display over other apps** (on Android 13+, open **Settings -> Apps -> MoneyWise -> ⋮ -> Allow restricted settings** if Notification/SMS toggles are disabled).
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
