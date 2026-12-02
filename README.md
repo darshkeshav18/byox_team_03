@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#live-demo"><img src="https://img.shields.io/badge/Live%20App-Vercel%20(Set%20URL)-000000?style=for-the-badge&logo=vercel" alt="Live App on Vercel (Placeholder URL)"></a>
+  <a href="https://byox-team-03.vercel.app/"><img src="https://img.shields.io/badge/Live%20App-Vercel-000000?style=for-the-badge&logo=vercel" alt="Live App on Vercel"></a>
   <a href="https://github.com/darshkeshav18/byox_team_03/releases"><img src="https://img.shields.io/github/v/release/darshkeshav18/byox_team_03?style=for-the-badge&label=Android%20APK&color=6366f1" alt="Android APK Latest Release"></a>
   <img src="https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-3b82f6?style=for-the-badge&logo=react&logoColor=white" alt="React + Vite">
@@ -21,7 +21,7 @@
 
 ## Live Demo
 
-- **Web App:** `[https://<your-vercel-domain>.vercel.app]` *(placeholder — replace once deployed; supports offline **Guest Mode** for instant exploration without an account)*
+- **Web App:** [byox-team-03.vercel.app](https://byox-team-03.vercel.app/) *(supports offline **Guest Mode** for instant exploration without creating an account)*
 - **Android APK:** [Latest GitHub Releases](https://github.com/darshkeshav18/byox_team_03/releases)
 
 ---
