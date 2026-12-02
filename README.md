@@ -1,8 +1,102 @@
-# MoneyWise (Python / FastAPI Rewrite)
+<h1 align="center">MoneyWise: Personal Wealth &amp; 50/30/20 Engine</h1>
 
-A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/20 budget engine** (*Needs / Wants / Savings*) — migrating the original Node/Express + Vanilla JS application to **Python (FastAPI + SQLAlchemy + Pydantic)**, **React (Vite)**, **Docker**, and a slimmed **Kotlin Android capture companion**.
+<p align="center">
+  <strong>Spend Smarter. Save Faster. Accumulate Wealth.</strong>
+</p>
 
-> **Current Status:** Phases 1–7 (**Backend + React/Vite Frontend + Slim Kotlin Android Companion**) complete and verified (`pytest`, `Vitest`, `Vite build`, Gradle `testDebugUnitTest` & `assembleDebug`). **Phase 8 (Docker/compose)** remains.
+<p align="center">
+  <a href="#live-demo"><img src="https://img.shields.io/badge/Live%20App-Vercel%20(Set%20URL)-000000?style=for-the-badge&logo=vercel" alt="Live App on Vercel (Placeholder URL)"></a>
+  <a href="https://github.com/darshkeshav18/byox_team_03/releases"><img src="https://img.shields.io/github/v/release/darshkeshav18/byox_team_03?style=for-the-badge&label=Android%20APK&color=6366f1" alt="Android APK Latest Release"></a>
+  <img src="https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-3b82f6?style=for-the-badge&logo=react&logoColor=white" alt="React + Vite">
+  <img src="https://img.shields.io/badge/Android-Kotlin%20%7C%20WorkManager-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white" alt="Android Kotlin | WorkManager">
+  <img src="https://img.shields.io/badge/Container-Docker-2496ed?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
+</p>
+
+**MoneyWise** is a full-stack personal finance, budget allocation, and wealth-tracking platform built around a customizable **50/30/20 engine** (*Needs / Wants / Savings*). It includes a responsive React dashboard, server-generated **PDF** and **PPTX** financial audit reports, an anonymized RBAC admin insights console, and a slim native **Android companion app** that captures bank SMS & notifications in real time.
+
+> This repository is a **Python (FastAPI + SQLAlchemy + React)** rewrite of the original Express/Vanilla-JS [Money_wise](https://github.com/darshkeshav18/Money_wise) application, preserving every feature, calculation, report layout, and companion UX.
+
+---
+
+## Live Demo
+
+- **Web App:** `[https://<your-vercel-domain>.vercel.app]` *(placeholder — replace once deployed; supports offline **Guest Mode** for instant exploration without an account)*
+- **Android APK:** [Latest GitHub Releases](https://github.com/darshkeshav18/byox_team_03/releases)
+
+---
+
+## Install the Android App
+
+1. Open [Releases](https://github.com/darshkeshav18/byox_team_03/releases) on your phone and download **`app-debug.apk`** from the latest release.
+2. Tap the downloaded APK and allow **Install unknown apps** for your browser or file manager when prompted.
+3. Open **MoneyWise** and sign in with your account (it connects directly to the live deployment).
+4. Grant the requested companion permissions when prompted: **Notification Access** (to detect bank app alerts), **Display over other apps** (for the instant `"₹<amount> spent"` categorization overlay), and **SMS** / **Notifications** (for bank SMS capture and threshold alerts).
+
+> **Google Play Protect ("Unknown app" prompt):** Because this APK is distributed via GitHub Releases rather than the Play Store, Play Protect may show an *Unverified/Unknown app* prompt during install. Tap **More details** → **Install anyway** to continue (only install builds directly from your trusted GitHub repository).
+
+> **Android 13+ Restricted Settings:** On Android 13 and newer, **Notification Access** and **SMS** toggles for sideloaded APKs start grayed out with a *"Restricted setting"* notice. To unlock them:
+> 1. Tap the restricted permission inside MoneyWise Settings once so the dialog appears, then tap **OK**.
+> 2. Open your phone's **Settings → Apps → See all apps → MoneyWise**.
+> 3. Tap the **⋮** menu (top-right corner) → **Allow restricted settings** and confirm your screen lock/PIN.
+> 4. Return to Notification Access / Permissions and toggle MoneyWise on.
+
+*(First connection after idle may take a few seconds while Neon Postgres and serverless functions wake up; the app shows a loading indicator with retry support.)*
+
+---
+
+## Screenshots
+
+### Financial Dashboard & 50/30/20 Allocation
+![MoneyWise Financial Dashboard](docs/screenshots/02-dashboard.png)
+
+### Expenses Ledger & Filtering
+![MoneyWise Expenses Ledger](docs/screenshots/03-transactions.png)
+
+### Spend Analytics & Category Breakdown
+![MoneyWise Spend Analytics](docs/screenshots/04-spend-analytics.png)
+
+### Savings Goals & Monthly Wealth Audit
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/05-savings-goals.png" alt="Savings Goals" />
+      <p align="center"><em>Linked Savings Goals &amp; ETA Tracking</em></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/06-monthly-audit.png" alt="Personal Monthly Audit" />
+      <p align="center"><em>Monthly Audit with PDF, PPTX &amp; Print Exports</em></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>View Sign-In &amp; Guest Mode Landing Screen</summary>
+
+![MoneyWise Sign In](docs/screenshots/01-auth-signin.png)
+
+</details>
+
+---
+
+## Key Features
+
+### Web Application (`frontend/`, `backend/`)
+- **Custom 50/30/20 Engine:** Auto-balancing *Needs / Wants / Savings* sliders tailored to your profession profile (*Salaried, Freelancer, Business Owner, Student, or Others*), plus real-time daily spending allowance recommendations.
+- **Smart Threshold Alerts:** In-app warning banners, toast notifications, and native notification hooks across `30%–100%` bucket usage thresholds and upcoming subscription renewals.
+- **Transactions & Uncategorized Resolver:** Full ledger with filtering by transaction type, bucket, and category, custom subcategories, recurring expense toggles, balance masking, and quick-classification of auto-captured transactions.
+- **Subscriptions Tracker:** Tracks OTT and recurring bills (`Netflix`, `Spotify`, `Prime Video`, etc.), merges recurring ledger items, flags forgotten subscriptions (`> 30` days), and alerts before due dates.
+- **Savings Goals & Investments:** Split-linked savings goals with ETA calculations and contribution injections, plus `Chart.js` asset allocation tracking across canonical asset classes and 12% CAGR 5-year projections.
+- **Spend Analytics:** Interactive `Chart.js` visualizations comparing actual vs. target allocation, subcategory spending, 3-month MoM trends, top 3 categories, and food-delivery metrics.
+- **Monthly Wealth Audit & Exports:** Compliance scoring (`COMPLIANT` / `WARNING` / `NON-COMPLIANT`), browser print-to-PDF (`@media print`), and server-generated **ReportLab PDF** passbook statements + **python-pptx** `.pptx` presentations using short-lived 60-second `dl_token` links.
+- **Offline Guest Mode & 9-Step Tour:** Interactive 9-step walkthrough tour across every tab and zero-network local Guest Mode backed by `localStorage`.
+- **Admin Console (`/admin`):** Role-protected (`require_admin`) platform analytics view covering aggregate user demographics and non-admin spend totals.
+
+### Native Android Companion App (`android/`)
+- **Thin WebView Shell & Encrypted Auth (`MainActivity.kt`, `ApiClient.kt`):** Hosts the deployed app over HTTPS with `AndroidBridge`, stores the session JWT in hardware-backed `EncryptedSharedPreferences`, supports `DownloadManager` PDF/PPTX downloads via `?dl_token=...`, and shows cold-start loading and retry states.
+- **Instant Offline Overlay (`QuickPeek.kt`, `OverlayService.kt`):** Evaluates `autoSkipPatterns` (*interest, refund, reversal, cashback*), filters traps (*OTPs, promos, declines, balance alerts*), and pops up `"₹<amount> spent"` offline with `Need / Want / Savings` quick buttons and 5-second auto-dismiss.
+- **Offline Queue & WorkManager Sync (`SmsReceiver.kt`, `NotifListenerService.kt`, `SyncWorker.kt`):** Captures bank SMS/notifications (`SBI`, `HDFC`, `Canara`, `Union Bank / Vyom`, `SuperMoney`), queues raw captures offline in `SharedPreferences` (`MoneyWiseQueuePrefs`), preserves queued items across `401` expiry for seamless upload after re-login, and uploads via `WorkManager` with exponential backoff to FastAPI `/api/ingest`.
+- **Authoritative Server Parsing & Alerts:** All 5 bank parsers, two-stage deduplication (`capture_id` + 5-second capture-timestamp window via `capture_aliases`), and `savings_warning` budget threshold alerts execute on the backend.
 
 ---
 
@@ -10,231 +104,174 @@ A full-stack rewrite of **MoneyWise** — a personal wealth tracker and **50/30/
 
 ```text
 byox_team_03/
-├── android/
-│   ├── app/
-│   │   ├── src/debug/AndroidManifest.xml          # Debug-only usesCleartextTraffic="true" for local LAN/emulator testing
-│   │   ├── src/main/
-│   │   │   ├── java/com/moneywise/
-│   │   │   │   ├── MainActivity.kt                # WebView shell, JS AndroidBridge (JWT), DownloadManager (?dl_token=)
-│   │   │   │   ├── api/ApiClient.kt               # SharedPreferences queue + Bearer JWT /api/ingest upload + 5s overlay check
-│   │   │   │   ├── notifications/
-│   │   │   │   │   ├── QuickPeek.kt               # Minimal instant offline debit/credit amount & auto-skip inspector
-│   │   │   │   │   ├── SmsReceiver.kt             # Capture-only bank SMS broadcast receiver
-│   │   │   │   │   └── NotifListenerService.kt    # Capture-only bank notification listener
-│   │   │   │   ├── overlay/OverlayService.kt      # Instant "₹<amount> spent" Need/Want/Savings overlay (5s timeout)
-│   │   │   │   ├── permissions/PermissionHelper.kt# Overlay + Notification listener permission checks/prompts
-│   │   │   │   └── sync/SyncWorker.kt             # WorkManager flush, savings_warning SMS/notification, WebView reload broadcast
-│   │   │   └── AndroidManifest.xml
-│   │   ├── src/test/java/com/moneywise/notifications/QuickPeekFixtureTest.kt # Shared fixture test suite
-│   │   └── build.gradle                           # Configurable MONEYWISE_DASHBOARD_URL & MONEYWISE_API_BASE_URL
-│   ├── gradlew / gradlew.bat                      # Gradle 8.2 wrapper
-│   └── build.gradle
+├── .github/workflows/
+│   ├── build-apk.yml            # Builds HTTPS APK & publishes to GitHub Releases
+│   └── ci.yml                   # Runs pytest, Vitest, Vite build & Android unit tests
+├── api/
+│   └── index.py                 # Vercel Python serverless ASGI entrypoint
+├── android/                     # Slim Kotlin Android companion (Gradle 8.2 wrapper)
+│   └── app/src/main/java/com/moneywise/
+│       ├── api/ApiClient.kt     # EncryptedSharedPreferences JWT + offline queue + /api/ingest
+│       ├── notifications/       # SmsReceiver, NotifListenerService, QuickPeek
+│       ├── overlay/             # Instant 5-second categorization overlay
+│       ├── permissions/         # Overlay, Notification Listener & SMS permission helpers
+│       ├── sync/SyncWorker.kt   # WorkManager retry & savings_warning SMS/notifications
+│       └── MainActivity.kt      # WebView host, cold-start UI, AndroidBridge & DownloadManager
 ├── backend/
-│   ├── routers/
-│   │   ├── __init__.py
-│   │   ├── admin.py             # GET /api/admin/analytics (require_admin, non-admin aggregates)
-│   │   ├── auth.py              # POST /api/auth/register, /api/auth/login (Argon2 + JWT)
-│   │   ├── budgets.py           # GET /api/meta/constants, /api/budgets/summary, PUT /splits, POST /splits/normalize
-│   │   ├── goals.py             # Savings Goals CRUD + /contribute
-│   │   ├── ingest.py            # POST /api/ingest (bank_parsers + capture_id/5s dedupe + savings_warning)
-│   │   ├── reports.py           # POST /api/report/token, GET /api/report/pdf, GET /api/report/pptx
-│   │   ├── subscriptions.py     # Subscriptions CRUD + merged recurring summary + /mark-used
-│   │   ├── transactions.py      # POST /api/transaction/add (5s dedupe)
-│   │   └── user_data.py         # GET & POST /api/user/data (relational split/reassemble)
-│   ├── services/
-│   │   ├── __init__.py
-│   │   ├── bank_parsers.py      # Ported 5-bank parser (SBI, HDFC, Canara, Union Bank, SuperMoney) + QuickPeek mirror
-│   │   ├── budget_503020.py     # Unified effective_income, splits, audit score, goals, 12% CAGR investments
-│   │   ├── constants.py         # Canonical INVESTMENT_ASSET_TYPES, CATEGORIES_MAPPING, thresholds
-│   │   ├── reports_pdf.py       # Multi-page dark ReportLab PDF passbook generator
-│   │   ├── reports_pptx.py      # 3-slide 16:9 python-pptx audit generator
-│   │   └── subscriptions.py     # Merged recurring detection, forgotten (>30d), renewal ETA
-│   ├── tests/
-│   │   ├── test_phase1_skeleton.py
-│   │   ├── test_phase2_auth_sync.py
-│   │   ├── test_phase3_budgets_goals_subs.py
-│   │   ├── test_phase4_ingest_and_parsers.py
-│   │   └── test_phase5_reports_and_admin.py
-│   ├── __init__.py
-│   ├── cli.py                   # promote-admin / demote-admin CLI & startup ADMIN_USERNAMES sync
-│   ├── database.py              # Settings, SQLAlchemy engine (SQLite / Postgres), get_db
-│   ├── main.py                  # FastAPI app, lifespan init_db + admin sync, CORS, /health
-│   ├── models.py                # Normalized SQLAlchemy ORM tables + capture_aliases
-│   ├── requirements.txt
+│   ├── alembic/                 # Alembic migration env & baseline 0001_initial.py
+│   ├── routers/                 # FastAPI routers (auth, user_data, ingest, budgets, goals, subs, reports, admin)
+│   ├── services/                # Bank parsers, 50/30/20 math, subscriptions, PDF & PPTX generators
+│   ├── cli.py                   # promote-admin / demote-admin CLI (direct/unpooled DB URL)
+│   ├── database.py              # Engine (SQLite / Postgres / Neon PgBouncer), safety checks
+│   ├── main.py                  # FastAPI app, API routes first + same-origin SPA fallback
+│   ├── models.py                # Normalized SQLAlchemy ORM tables
 │   ├── schemas.py               # Pydantic v2 schemas
-│   └── security.py              # Argon2 hashing, single-purpose JWTs (access / report_download), require_admin
-├── frontend/
-│   ├── src/
-│   │   ├── bridge/
-│   │   │   └── androidBridge.js # Feature-detected AndroidBridge & forceReloadDashboard wrapper
-│   │   ├── components/          # Auth, Onboarding (+AA/Statement modals), Settings, TourTooltip, AdminPage, Dashboard, Tabs & Modals
-│   │   ├── lib/
-│   │   │   ├── __tests__/
-│   │   │   │   └── budgetMathAndBridge.test.js # Vitest suite for shared fixtures, Phase 6b-c math, Tour & Admin API
-│   │   │   ├── api.js           # JWT API client (relative /api/... routes + 60s report dl_token + admin analytics)
-│   │   │   ├── budgetMath.js    # Deterministic 50/30/20, goal, investment, subscription, insights, audit & threshold math
-│   │   │   └── constants.js     # Synced canonical assetTypes, categories & thresholds
-│   │   ├── styles/
-│   │   │   ├── fonts.css        # Local offline @fontsource/inter & @fontsource/outfit Latin weights (swap)
-│   │   │   └── style.css        # Dark/light CSS variables, responsive layout, admin & print sheet (zero CDN)
-│   │   ├── App.jsx              # Root shell, JWT sync, offline Guest Mode, 9-step tour, pathname switch (/ & /admin)
-│   │   └── main.jsx
-│   ├── index.html
-│   ├── package.json             # Exact pinned versions (no CDN dependencies)
-│   ├── package-lock.json
-│   └── vite.config.js           # Proxies /api/* and /health to http://localhost:8000
-├── shared/
-│   └── fixtures/
-│       ├── bank_parser_fixtures.json  # Anonymized shared fixtures for bank_parsers.py & QuickPeek.kt
-│       └── budget_math_fixtures.json  # Shared fixtures for Python (pytest) & React Guest Mode (Vitest)
-├── docs/
-│   ├── parity/
-│   │   ├── phase6a/             # Phase 6a side-by-side synthetic parity screenshots
-│   │   ├── phase6b/             # Phase 6b side-by-side synthetic parity screenshots (all feature tabs)
-│   │   └── phase6c/             # Phase 6c side-by-side parity screenshots (tour, settings, admin RBAC)
-│   ├── reports/
-│   │   ├── phase-6b.md          # Phase 6b completion report
-│   │   └── phase-6c.md          # Phase 6c completion report
-│   ├── samples/                 # Synthetic sample PDF/PPTX outputs (no real user data)
-│   ├── screenshots/             # Reference screenshots from the original app
-│   ├── DECISIONS.md             # Assumptions & conservative choices log
-│   ├── FEATURES.md              # Complete feature inventory, formulas & fixed quirks
-│   └── MIGRATION_MAP.md         # Source-to-target file mapping & phase plan
-├── .env.example
-├── .gitignore
-└── README.md
+│   └── security.py              # Argon2 hashing, single-purpose JWTs (access / dl_token), RBAC
+├── docker/
+│   └── entrypoint.sh            # Runs `alembic upgrade head` loudly before starting Uvicorn
+├── frontend/                    # Vite + React SPA with local @fontsource fonts & Chart.js
+├── shared/fixtures/             # Shared JSON fixtures verified by both pytest & Android JUnit
+├── docs/                        # Architecture decisions, verification report & screenshots
+├── Dockerfile                   # Multi-stage build (Node frontend build -> non-root Python runtime)
+├── docker-compose.yml           # Single-command FastAPI + React + Postgres stack with persistent volume
+├── vercel.json                  # Vercel static frontend build + /api rewrites + SPA fallback
+├── pyproject.toml               # Python runtime dependencies for Vercel
+└── .env.example                 # Placeholder environment template (never commit secrets)
 ```
 
 ---
 
-## Prerequisites
+## Getting Started
 
-- **Python** `3.12+` and `pip`
-- **Node.js** `20+` (verified on `v24.x`) and `npm`
-- **Java JDK 17** + **Android SDK (API 34, `build-tools;34.0.0`, `platform-tools`)** *(only needed to build/test the Android APK locally)*
-- **Git**
-
----
-
-## Local Setup & Running the Backend (SQLite)
+### Prerequisites
+- **Docker** and **Docker Compose** *(recommended — zero manual Python/Node setup needed)*
 
 ### 1. Configure Environment Variables
-Copy `.env.example` to `.env` in the repository root and update secrets for your environment:
-
 ```bash
 cp .env.example .env
 ```
+Edit `.env` and set strong random values for `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` (minimum 32 characters; e.g. `python -c "import secrets; print(secrets.token_hex(32))"`), and set `CORS_ORIGINS=http://localhost:8000`.
 
-Default `.env.example` runs locally with SQLite (`DATABASE_URL=sqlite:///./moneywise.db`) and `JWT_EXPIRE_MINUTES=10080` (7 days).
+### 2. Start the Full Stack (One Command)
+```bash
+docker compose up --build
+```
+- **App & API URL:** `http://localhost:8000`
+- **Admin Console:** `http://localhost:8000/admin`
+- **Health Check:** `http://localhost:8000/health`
 
-### 2. Create Virtual Environment & Install Dependencies
+Docker automatically boots PostgreSQL, runs `alembic upgrade head`, builds and serves the React SPA from FastAPI on the same origin, and persists database data in the `postgres_data` volume.
+
+### 3. Promote Your First Admin User
+Register your account in the web UI first, then promote it inside the running container:
+```bash
+docker compose exec app python -m backend.cli promote-admin <username>
+# To revoke admin access immediately:
+docker compose exec app python -m backend.cli demote-admin <username>
+```
+
+> **Security Note (`ADMIN_USERNAMES` & Public Deployments):** Startup sync only promotes **already-existing** users listed in `ADMIN_USERNAMES` via a single atomic `UPDATE` and never auto-promotes during `/api/auth/register` or `/api/auth/login`. On any public deployment (Docker or Vercel), **leave `ADMIN_USERNAMES` empty** to prevent username-squatting risk and promote admins explicitly via `python -m backend.cli promote-admin <username>` against the direct database URL.
+
+<details>
+<summary>For developers (local venv, Vite dev server, tests &amp; local APK builds)</summary>
+
+#### Local Backend Quick-Start (SQLite)
 ```bash
 python -m venv .venv
-```
-
-Activate the virtual environment:
-- **Windows (PowerShell):** `.\.venv\Scripts\Activate.ps1`
-- **macOS / Linux:** `source .venv/bin/activate`
-
-Install Python dependencies:
-```bash
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
 pip install -r backend/requirements.txt
-```
-
-### 3. Start the FastAPI Server
-```bash
+cp .env.example .env
 uvicorn backend.main:app --reload --port 8000
 ```
+- **SQLite vs. Alembic:** In local `development` mode with `sqlite:///...`, FastAPI calls `Base.metadata.create_all()` automatically on startup for zero-friction quick-start and isolated `pytest` fixtures. In **production** (Docker and Vercel), `create_all()` never runs — schema changes are managed exclusively by **Alembic** (`alembic upgrade head`).
 
-- **API Base URL:** `http://localhost:8000`
-- **Interactive API Docs (Swagger):** `http://localhost:8000/docs`
-- **Health Check:** `curl http://localhost:8000/health`
-
-### 4. Creating & Managing Admin Users
-
-Register your user account normally (`POST /api/auth/register`), then promote it via the CLI:
-
-- **Local:**
-  ```bash
-  python -m backend.cli promote-admin <username>
-  # To revoke admin access immediately:
-  python -m backend.cli demote-admin <username>
-  ```
-- **Docker (Phase 8):**
-  ```bash
-  docker compose exec backend python -m backend.cli promote-admin <username>
-  ```
-
-> **Security Note (`ADMIN_USERNAMES` & Public Deployments):** Startup sync only promotes **already-existing** users listed in `ADMIN_USERNAMES` and never auto-promotes during `/api/auth/register` or `/api/auth/login`. On any public deployment, leave `ADMIN_USERNAMES` empty (or promote only after the account is registered) to avoid username-squatting risks, and always manage admins via `python -m backend.cli promote-admin <username>`.
-
-### 5. Run Backend Tests (`pytest`)
-```bash
-pytest -v
-```
-
----
-
-## Running the Frontend (Vite + React)
-
-With the FastAPI backend running on `http://localhost:8000`:
-
-### 1. Install Dependencies
+#### Local Frontend Dev Server
 ```bash
 cd frontend
 npm install
+npm run dev   # Opens http://localhost:5173 (proxies /api/* and /health to :8000)
 ```
 
-### 2. Start the Vite Dev Server
+#### Test Suites
 ```bash
-npm run dev
-```
+# Backend tests (auth, 50/30/20 fixtures, ingest/parsers, reports, Alembic schema parity, SPA routing)
+pytest -v
 
-- **Frontend URL:** `http://localhost:5173`
-- **Vite API Proxy:** `vite.config.js` automatically proxies `/api/*` and `/health` requests to `http://localhost:8000` (or `VITE_API_BASE_URL` if set). Production code uses relative `/api/...` URLs.
+# Frontend tests (Vitest shared fixtures & AndroidBridge) + production bundle
+npm --prefix frontend test
+npm --prefix frontend run build
 
-### 3. Run Frontend Tests (`Vitest`) & Production Build
-```bash
-# Run shared fixture math & AndroidBridge tests
-npm test
-
-# Build production bundle into frontend/dist/
-npm run build
-```
-
----
-
-## Building & Testing the Android Companion (Phase 7)
-
-The slimmed Kotlin companion app builds with the repository's Gradle `8.2` wrapper (no Room, `kapt`, or client-side bank parsers).
-
-### 1. Run Unit Tests & Build Debug APK
-By default, `BuildConfig.DASHBOARD_URL` targets `http://10.0.2.2:5173/` (Android emulator host alias). Pass your laptop's LAN IP (or deployed HTTPS URL) when building for a real phone:
-
-```powershell
+# Android unit tests (QuickPeek 18 shared fixtures + 401 offline queue recovery)
 cd android
-# Windows PowerShell (override DASHBOARD_URL for a physical phone on the same Wi-Fi):
-.\gradlew.bat testDebugUnitTest assembleDebug "-PMONEYWISE_DASHBOARD_URL=http://<YOUR_LAN_IP>:5173/" --no-daemon --console=plain
+./gradlew testDebugUnitTest --no-daemon --console=plain
 ```
 
-Optional override if API & frontend sit on different origins:
-- `-PMONEYWISE_API_BASE_URL=http://<YOUR_LAN_IP>:8000` (or set env vars `MONEYWISE_DASHBOARD_URL` / `MONEYWISE_API_BASE_URL`).
+#### Local Physical-Device APK Build & USB Debug (`adb`)
+Requires **JDK 17** and **Android SDK API 34** (`platform-tools`, `build-tools;34.0.0`, `platforms;android-34`):
+```bash
+adb reverse tcp:5173 tcp:5173
+adb reverse tcp:8000 tcp:8000
+cd android
+./gradlew testDebugUnitTest assembleDebug "-PMONEYWISE_DASHBOARD_URL=http://127.0.0.1:5173/" --no-daemon --console=plain
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+*(Or replace `127.0.0.1` with `http://<YOUR_LAN_IP>:5173/` when running Vite/Uvicorn bound to `0.0.0.0`. Debug builds enable cleartext HTTP automatically only when `MONEYWISE_DASHBOARD_URL` uses `http://`.)*
 
-Output APK path (git-ignored): `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-### 2. Install on a Physical Phone via USB (`adb`)
-1. Expose Vite + FastAPI to your LAN (e.g., run `uvicorn backend.main:app --host 0.0.0.0 --port 8000` and `npm --prefix frontend run dev -- --host 0.0.0.0 --port 5173`), or use `adb reverse` over USB:
-   ```powershell
-   adb reverse tcp:5173 tcp:5173
-   adb reverse tcp:8000 tcp:8000
-   ```
-   *(With `adb reverse`, you can build with `-PMONEYWISE_DASHBOARD_URL=http://127.0.0.1:5173/`.)*
-2. Enable **Developer Options → USB Debugging** on your Android device and install:
-   ```powershell
-   adb install -r android\app\build\outputs\apk\debug\app-debug.apk
-   ```
+</details>
 
 ---
 
-## Coming in Upcoming Phases
+## API Endpoints
 
-- **Phase 8 (Deployment):** Backend & frontend `Dockerfile`s (Nginx SPA fallback + `/api` proxy), `docker-compose.yml` with PostgreSQL, and CI APK/test workflows.
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | Create user account (Argon2id hash) and return JWT |
+| `POST` | `/api/auth/login` | Public | Verify credentials and return JWT |
+| `GET` | `/api/user/data` | Bearer JWT | Fetch user profile, transactions, investments, subscriptions, goals, and preferences |
+| `POST` | `/api/user/data` | Bearer JWT | Sync full client state across relational tables |
+| `POST` | `/api/transaction/add` | Bearer JWT | Add or 5s-dedupe a transaction from web quick-add |
+| `POST` | `/api/ingest` | Bearer JWT | Authoritative Android SMS/notification parser, 2-stage dedupe & `savings_warning` |
+| `GET` | `/api/budgets/summary` | Bearer JWT | Unified `effective_income` 50/30/20 dashboard, audit, and investment metrics |
+| `PUT` | `/api/budgets/splits` | Bearer JWT | Update income and 50/30/20 allocation percentages |
+| `POST` | `/api/budgets/splits/normalize` | Public | Compute auto-balanced 50/30/20 slider values |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/goals`, `/api/goals/{id}`, `/api/goals/{id}/contribute` | Bearer JWT | Savings Goals CRUD (`100%` split cap) and extra savings injections |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/subscriptions`, `/api/subscriptions/{id}`, `/api/subscriptions/{id}/mark-used` | Bearer JWT | Tracked & ledger-merged subscriptions CRUD and usage tracking |
+| `POST` | `/api/report/token` | Bearer JWT | Issue a single-purpose 60-second `dl_token` for report downloads |
+| `GET` | `/api/report/pdf` | Bearer JWT or `?dl_token=` | Generate multi-page dark ReportLab PDF financial statement |
+| `GET` | `/api/report/pptx` | Bearer JWT or `?dl_token=` | Generate 3-slide 16:9 PowerPoint (`.pptx`) monthly wealth audit |
+| `GET` | `/api/admin/analytics` | Admin JWT | Non-admin aggregated platform analytics (`403` for standard users) |
+| `GET` | `/api/meta/constants` | Public | Canonical `INVESTMENT_ASSET_TYPES`, bucket categories & threshold levels |
+| `GET` | `/health` | Public | Database connectivity and application health check |
+
+---
+
+## Deployment
+
+MoneyWise supports **two production deployment paths** sharing the same React + FastAPI codebase, PostgreSQL schema, and strict production safety checks:
+
+### (a) Docker Container Deployment
+- **Configuration:** Root [`Dockerfile`](Dockerfile) builds `frontend/dist` in Node 20 and runs Uvicorn as a non-root user (`moneywise`) in Python 3.12 with an HTTP `/health` check. [`docker-compose.yml`](docker-compose.yml) runs `app` + `postgres:16-alpine` with the persistent `postgres_data` volume.
+- **Startup Migrations:** [`docker/entrypoint.sh`](docker/entrypoint.sh) runs `alembic upgrade head` automatically on every container start (idempotent on restarts, failing loudly if migration errors occur).
+- **Required Environment Variables:** `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET_KEY` (`>= 32` chars), `CORS_ORIGINS` (e.g. `https://moneywise.yourdomain.com`, never `*`), and `ADMIN_USERNAMES` (keep empty in production). Any container platform (Render, Fly.io, Railway, VPS) can deploy the `Dockerfile` directly by injecting `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET_KEY`, and `CORS_ORIGINS`.
+
+### (b) Vercel + Hosted Neon Postgres Deployment
+- **Routing & Assets:** [`vercel.json`](vercel.json) builds `frontend/dist` for the Vercel CDN, routes `/api/*` and `/health` to the Python ASGI entrypoint at [`api/index.py`](api/index.py) (excluding frontend/Android/test files via `excludeFiles`), and rewrites all non-API paths to `/index.html` so `/admin` refreshes cleanly. Dependencies live in [`pyproject.toml`](pyproject.toml).
+- **Database Variables (Neon via Vercel Marketplace):**
+  - `DATABASE_URL` *(or Marketplace-injected `POSTGRES_URL`)* — **Pooled** PgBouncer URL (`sslmode=require`) used by the running serverless app (`NullPool` + disabled psycopg3 auto-prepared statements for transaction-pool safety).
+  - `DATABASE_URL_UNPOOLED` *(or Marketplace-injected `POSTGRES_URL_NON_POOLING`)* — **Direct (unpooled)** URL used manually from your workstation for Alembic migrations and `python -m backend.cli`.
+- **One-Time & Schema-Change Migrations:** Vercel builds do **not** run database migrations automatically, and the production runtime never runs DDL on cold starts. Run Alembic manually from your laptop whenever setting up a fresh database or pulling schema changes:
+  ```bash
+  # Point DATABASE_URL_UNPOOLED to your Neon Direct Connection string (never commit this URL!)
+  DATABASE_URL_UNPOOLED="postgresql+psycopg://USER:PASS@EP-DIRECT.../neondb?sslmode=require" alembic upgrade head
+  ```
+- **Promoting an Admin on Vercel + Neon:**
+  ```bash
+  DATABASE_URL_UNPOOLED="postgresql+psycopg://USER:PASS@EP-DIRECT.../neondb?sslmode=require" python -m backend.cli promote-admin <username>
+  ```
+- **Cold Starts & Platform Limits:** Static frontend assets load directly from Vercel's CDN; after idle periods, the first API request will be slower while Neon wakes from scale-to-zero and the Python function cold-starts. ReportLab PDF and `python-pptx` generation fit cleanly within Vercel Hobby limits (`500 MB` Python bundle limit vs. `~115 MB` dependencies, `300s` max duration, `4.5 MB` payload cap).
+- **Required Vercel Environment Variables:** `APP_ENV=production`, `DATABASE_URL` (pooled Neon URL with `sslmode=require`), `JWT_SECRET_KEY` (`>= 32` random chars), `CORS_ORIGINS` (your `https://<vercel-domain>` URL, never `*`), and `ADMIN_USERNAMES` (empty).
+
+### Publishing the Android APK via GitHub Actions
+- Pushes to `main` touching `android/**` (or manual runs of `.github/workflows/build-apk.yml`) run Android unit tests, build an **HTTPS-only** `app-debug.apk` (`usesCleartextTraffic="false"`), verify the merged manifest, and publish a versioned GitHub Release.
+- Set the GitHub repository **Variable** *(not Secret)* **`MONEYWISE_URL`** under **Settings → Secrets and variables → Actions → Variables** to your live HTTPS web URL (e.g., `https://your-app.vercel.app`) before running the workflow.

@@ -74,3 +74,27 @@ This log records every technical assumption or conservative choice made during t
 - **Decision:** Parameterize `BuildConfig.DASHBOARD_URL` (default `"http://10.0.2.2:5173/"`) and optional `BuildConfig.API_BASE_URL` (default `""`) via `-PMONEYWISE_DASHBOARD_URL` / `-PMONEYWISE_API_BASE_URL` or matching environment variables in `android/app/build.gradle`. Place `android:usesCleartextTraffic="true"` exclusively in `android/app/src/debug/AndroidManifest.xml`, omitting it from `src/main/AndroidManifest.xml`.
 - **Reason:** Allows local HTTP testing against an emulator (`10.0.2.2`) or LAN dev server (`http://<LAN_IP>:5173/`) in `debug` builds without shipping hardcoded deployment URLs or allowing insecure HTTP cleartext in `release` APKs.
 - **Alternative Rejected:** Hardcoding a production tunnel/PaaS URL in `MainActivity.kt` or enabling global `usesCleartextTraffic="true"` in `src/main/AndroidManifest.xml`.
+
+---
+
+## Phase 8 Decisions (Verification, Docker, Vercel + Neon & Releases)
+
+### 12. Encrypted JWT Storage (`EncryptedSharedPreferences`) & HTTPS-Only Published `app-debug.apk`
+- **Decision:** Move `jwt_token` in Android `ApiClient.kt` from plain `SharedPreferences` (`MoneyWisePrefs`) to `EncryptedSharedPreferences` (`MoneyWiseSecureAuthPrefs`, AES256-SIV/AES256-GCM via Android Keystore) with `allowBackup="false"`; retain `${allowCleartextTraffic}` in `src/debug/AndroidManifest.xml` so any `https://` `MONEYWISE_DASHBOARD_URL` (such as GitHub Actions release builds) forces `android:usesCleartextTraffic="false"` in the built APK manifest.
+- **Reason:** Satisfies the brief requirement to publish a pre-configured `app-debug.apk` on GitHub Releases while ensuring released builds remain strictly HTTPS-only and protect session JWTs at rest.
+- **Alternative Rejected:** Leaving `usesCleartextTraffic="true"` active in CI `app-debug.apk` or publishing an unsigned `app-release-unsigned.apk` that fails direct sideloading on phones.
+
+### 13. Same-Origin Static SPA Serving + Vercel CDN Rewrites
+- **Decision:** Register all `/api/*` routes, `/health`, and an explicit `/api/*` JSON `404` catch-all in `backend/main.py` before serving `frontend/dist` static assets and falling back to `index.html` for `/admin`; on Vercel (`vercel.json`), serve `frontend/dist` from CDN, route `/api/(.*)` and `/health` to `api/index.py`, and rewrite `/((?!assets/|api/|health).*)` to `/index.html`.
+- **Reason:** Guarantees one-origin deployment for both Docker (`uvicorn`) and Vercel without `/api/*` ever returning `index.html` and without `/admin` returning `404` on page refresh.
+- **Alternative Rejected:** Running a separate Nginx container or maintaining two separate origins requiring permissive cross-origin CORS.
+
+### 14. Neon Pooled vs. Direct URLs & Alembic Schema Migrations
+- **Decision:** Adopt Neon Postgres via Vercel Marketplace with two separated URLs (`DATABASE_URL` / `POSTGRES_URL` pooled via PgBouncer for runtime `NullPool` + `prepare_threshold=None`; `DATABASE_URL_UNPOOLED` / `POSTGRES_URL_NON_POOLING` direct for `alembic upgrade head` & `python -m backend.cli`). Replace cold-start `create_all()` in production with versioned Alembic migrations (`0001_initial.py`), keeping `create_all()` exclusively for local SQLite quick-start and `pytest`.
+- **Reason:** Avoids cold-start DDL races and PgBouncer prepared-statement errors in serverless Python while running `alembic upgrade head` automatically inside `docker/entrypoint.sh` for single-command Docker deployments.
+- **Alternative Rejected:** Running `create_all()` on Vercel cold starts, triggering `alembic upgrade head` inside Vercel builds without guaranteed DB build credentials, or using Supabase (7-day inactivity pause requiring manual dashboard resume).
+
+### 15. Strict GitHub Actions Workflow Trigger Scope (`build-apk.yml`)
+- **Decision:** Use explicit `push.paths` (`android/**`, `shared/fixtures/bank_parser_fixtures.json`, `.github/workflows/build-apk.yml`) + `workflow_dispatch` in `.github/workflows/build-apk.yml` (since GitHub Actions syntax forbids combining `paths` and `paths-ignore` under the same `push:` trigger), paired with fail-fast `MONEYWISE_URL` validation.
+- **Reason:** Matches the exact operational goal — pushes touching only `docs/**`, `README.md`, `backend/**`, or `frontend/**` skip APK releases cleanly, while Android/fixture changes or manual dispatches publish a clean HTTPS APK release once `MONEYWISE_URL` is configured.
+- **Alternative Rejected:** Overly broad `paths-ignore` rules that risk triggering release APKs on unrelated root config/CI edits.

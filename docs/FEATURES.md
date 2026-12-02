@@ -103,7 +103,7 @@ When slider $A \in \{\text{needs}, \text{wants}, \text{savings}\}$ changes to va
 - Clamp $A, B, C \ge 0$; adjust rounding residual so $A + B + C = 100$ always holds.
 
 ### 4.2 Income, Outflows & Balance
-- **Effective Monthly Income (unified across all views — pending confirmation):**
+- **Effective Monthly Income (unified across all views):**
   $$\text{effectiveIncome} = \text{baseIncome} + \sum_{\text{currentMonth},\ \text{type}=\text{credit}} \text{amount}$$
 - **Bucket Spent (current month, `type != 'credit'`):**
   $$\text{spent}[b] = \sum_{\text{currentMonth},\ \text{type}\neq\text{credit},\ \text{bucket}=b} \text{amount}$$

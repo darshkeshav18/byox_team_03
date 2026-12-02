@@ -18,19 +18,19 @@
 | `android/.../notifications/SmsReceiver.kt`, `NotifListenerService.kt` | `android/.../notifications/SmsReceiver.kt`, `NotifListenerService.kt` | Capture raw text + run `QuickPeek` for overlay + enqueue upload |
 | `android/.../overlay/OverlayService.kt`, `permissions/PermissionHelper.kt`, `MainActivity.kt` | Kept in `android/` | Bridge signatures preserved (`onLoginSuccess` receives opaque JWT); `DASHBOARD_URL` configurable via `BuildConfig` |
 | `android/.../sync/SyncWorker.kt` | `android/.../sync/SyncWorker.kt` | Slimmed to WorkManager retry calling `ApiClient` → `/api/ingest` and dispatching `savings_warning` SMS if returned |
-| `package.json`, `package-lock.json`, `vercel.json`, `database.json` | Dropped; replaced by `backend/requirements.txt`, `frontend/package.json`, `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `.env.example` | No real user data copied |
-| `.github/workflows/build-apk.yml` | `.github/workflows/build-apk.yml` | Kept with updated `paths-ignore` (`backend/**`, `frontend/**`, `docs/**`) |
-| `docs/screenshots/*` | `docs/screenshots/*` | Copied verbatim |
+| `package.json`, `package-lock.json`, `vercel.json`, `database.json` | Replaced by `backend/requirements.txt`, `pyproject.toml`, `frontend/package.json`, `Dockerfile`, `docker-compose.yml`, `vercel.json`, `api/index.py`, `.env.example` | Same-origin FastAPI serving `frontend/dist` (Docker & Vercel) + Neon Postgres / Alembic |
+| `.github/workflows/build-apk.yml` | `.github/workflows/build-apk.yml`, `.github/workflows/ci.yml` | HTTPS-only APK build (`MONEYWISE_URL` repo variable) & PR CI tests |
+| `docs/screenshots/*` | `docs/screenshots/*` | Synthetic 1440×900 screenshots captured from the rewritten React + FastAPI app |
 
 ---
 
-## 2. Updated Phase Execution Plan
+## 2. Phase Execution Log
 
-1. **Phase 1 — Target Repo Docs, Config & Backend Skeleton:** Docs (`FEATURES.md`, `MIGRATION_MAP.md`, `screenshots/`), `.gitignore`, `.env.example`, `backend/requirements.txt`, `main.py` (`/health`), `database.py`, `models.py` (normalized relational tables), `schemas.py`, and initial `pytest` suite.
-2. **Phase 2 — Auth (JWT + Argon2/Bcrypt) & `/api/user/data` Relational Sync:** Register, login, JWT auth dependency, relational split/reassemble for `GET`/`POST /api/user/data`, `/api/transaction/add`, plus proposal for authenticated `DownloadManager` PDF/PPTX downloads.
-3. **Phase 3 — Budget Math, Goals, Investments & Subscriptions Services:** `budget_503020.py`, `subscriptions.py`, shared JSON test fixtures, routers for transactions/budgets/goals/subscriptions, and confirmation of unified income & asset-type fixes.
-4. **Phase 4 — `bank_parsers.py` & `/api/ingest` Endpoint:** Port all 5 parsers + `autoSkipPatterns` + `capture_id` idempotency + 5s dedupe interaction + optional `category` + `savings_warning` payload + shared parser fixtures (`pytest`).
-5. **Phase 5 — PDF/PPTX Reports & Admin Analytics:** `reports_pdf.py` (ReportLab), `reports_pptx.py` (python-pptx), `/api/report/*` (authenticated), and `/api/admin/analytics` (admin-protected per approved design).
-6. **Phase 6 — React Frontend (Vite + Vitest):** All 8 SPA tabs + `/admin`, modals, `Chart.js` graphs, dark/light themes, `androidBridge.js`, offline Guest Mode (`frontend/src/lib/`), and Vitest tests running the shared JSON fixtures.
-7. **Phase 7 — Slim Kotlin Capture Agent (`android/`):** Implement `QuickPeek.kt` + shared fixture Kotlin unit test, `ApiClient.kt` + minimal offline queue, slim `SmsReceiver`, `NotifListenerService`, `SyncWorker`, configurable `DASHBOARD_URL`, and verify `gradle assembleDebug`.
-8. **Phase 8 — Docker, Compose & CI/CD:** `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` (FastAPI + React/Nginx + Postgres), root `README.md`, and `.github/workflows/build-apk.yml`.
+1. **Phase 1 — Repo Docs, Config & Backend Skeleton:** Core docs, `.gitignore`, `.env.example`, `backend/database.py`, `models.py`, `schemas.py`, `/health`.
+2. **Phase 2 — Auth & Relational Sync:** Argon2 + JWT auth, `/api/user/data` relational split/reassemble, `/api/transaction/add`.
+3. **Phase 3 — Budget Math, Goals, Investments & Subscriptions:** Unified `effective_income`, shared JSON fixtures, budgets/goals/subscriptions routers.
+4. **Phase 4 — `bank_parsers.py` & `/api/ingest`:** 5-bank parser, `autoSkipPatterns`, `capture_id` + `capture_aliases` 5s dedupe, `savings_warning`.
+5. **Phase 5 — Reports & Admin Analytics:** ReportLab PDF, `python-pptx`, `60s` `dl_token`, RBAC `/api/admin/analytics`.
+6. **Phase 6 (6a–6c) — React Frontend:** Offline bundled fonts, measured icons, all 8 tabs, `Chart.js`, modals, 9-step tour, offline Guest Mode, `/admin`, Vitest shared fixtures.
+7. **Phase 7 — Slim Kotlin Companion:** `EncryptedSharedPreferences`, `QuickPeek.kt`, 401 offline queue recovery, WorkManager, `OverlayService`, configurable `DASHBOARD_URL`.
+8. **Phase 8 — Deployment, Releases & Docs:** Verification audit, Neon PgBouncer pooling + Alembic `0001_initial.py`, multi-stage `Dockerfile` + `docker-compose.yml`, Vercel config (`vercel.json`, `api/index.py`, `pyproject.toml`), `.github/workflows/{ci,build-apk}.yml`, synthetic screenshots, and `README.md` rewrite.
