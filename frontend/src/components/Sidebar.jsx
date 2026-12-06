@@ -13,6 +13,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import MwLogoIcon from './MwLogoIcon.jsx';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { id: 'investments', label: 'Investments', icon: TrendingUp },
   { id: 'insights', label: 'Spend Analytics', icon: PieChart },
   { id: 'report', label: 'Monthly Audit', icon: Award },
+  { id: 'chat', label: 'AI Assistant', icon: MwLogoIcon },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 

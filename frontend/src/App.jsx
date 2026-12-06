@@ -3,6 +3,7 @@ import AddIncomeModal from './components/AddIncomeModal.jsx';
 import AdminPage from './components/AdminPage.jsx';
 import AlertsDeck from './components/AlertsDeck.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
+import ChatTab from './components/ChatTab.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import DashboardTab from './components/DashboardTab.jsx';
 import ExpenseModal from './components/ExpenseModal.jsx';
@@ -47,6 +48,7 @@ import {
   formatNumber,
   generateId,
 } from './lib/budgetMath.js';
+import { sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
 
 const TAB_TITLES = {
@@ -57,6 +59,7 @@ const TAB_TITLES = {
   investments: 'Asset Portfolio',
   insights: 'Spend Analytics',
   report: 'Personal Monthly Audit',
+  chat: 'AI Assistant',
   settings: 'System Settings',
 };
 
@@ -113,6 +116,9 @@ export default function App() {
   const promptResolveRef = useRef(null);
   const [tourStep, setTourStep] = useState(null);
   const tourBootstrappedRef = useRef(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatTyping, setChatTyping] = useState(false);
+  const chatEpochRef = useRef(0);
 
   const lastNotifiedTxnIdRef = useRef(
     typeof window !== 'undefined' ? localStorage.getItem('mw_last_notified_txn_id') || '' : '',
@@ -421,6 +427,9 @@ export default function App() {
 
     notifyLogout();
     clearSessionStorage();
+    chatEpochRef.current += 1;
+    setChatMessages([]);
+    setChatTyping(false);
     setToken('');
     setUser({ loggedIn: false, username: '', isGuest: false });
     setProfile(null);
@@ -711,6 +720,40 @@ export default function App() {
     showToast(`Transaction categorized as ${bucket}`, 'success');
   };
 
+  const handleSendChatMessage = async (trimmedText) => {
+    const epoch = chatEpochRef.current;
+    const baseHistory =
+      chatMessages.length === 0
+        ? [{ role: 'assistant', content: WELCOME_GREETING }, { role: 'user', content: trimmedText }]
+        : [...chatMessages, { role: 'user', content: trimmedText }];
+
+    setChatMessages(baseHistory);
+    setChatTyping(true);
+    try {
+      const reply = await sendChatMessage(trimmedText, baseHistory);
+      if (chatEpochRef.current !== epoch) return;
+      setChatMessages((prev) => [...prev, reply]);
+    } finally {
+      if (chatEpochRef.current === epoch) {
+        setChatTyping(false);
+      }
+    }
+  };
+
+  const handleGuestChatSignIn = () => {
+    clearSessionStorage();
+    chatEpochRef.current += 1;
+    setChatMessages([]);
+    setChatTyping(false);
+    setToken('');
+    setUser({ loggedIn: false, username: '', isGuest: false });
+    setProfile(null);
+    setExpenses([]);
+    setSubscriptions([]);
+    setGoals([]);
+    setActiveTab('dashboard');
+  };
+
   // Phase 6c Tour & Settings handlers
   const handleSelectTab = (tabId) => {
     setActiveTab(tabId);
@@ -806,6 +849,9 @@ export default function App() {
     notifyLogout();
     clearSessionStorage();
     localStorage.removeItem('mw_last_notified_txn_id');
+    chatEpochRef.current += 1;
+    setChatMessages([]);
+    setChatTyping(false);
     setToken('');
     setUser({ loggedIn: false, username: '', isGuest: false });
     setProfile(null);
@@ -898,7 +944,7 @@ export default function App() {
 
         <MobileNavBar activeTab={activeTab} onSelectTab={handleSelectTab} />
 
-        <main>
+        <main className={activeTab === 'chat' ? 'chat-mode-main' : ''}>
           <div className="viewport-sub-header">
             <div>
               <h2 id="tab-title-text" style={{ fontSize: '1.75rem' }}>
@@ -910,12 +956,14 @@ export default function App() {
             </div>
           </div>
 
-          <AlertsDeck
-            alerts={alerts}
-            onUncategorizedClick={() => {
-              if (uncategorizedList.length > 0) setUncatOpen(true);
-            }}
-          />
+          {activeTab !== 'chat' && (
+            <AlertsDeck
+              alerts={alerts}
+              onUncategorizedClick={() => {
+                if (uncategorizedList.length > 0) setUncatOpen(true);
+              }}
+            />
+          )}
 
           {activeTab === 'dashboard' && (
             <DashboardTab
@@ -1013,6 +1061,16 @@ export default function App() {
               onShowToast={showToast}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
+            />
+          )}
+
+          {activeTab === 'chat' && (
+            <ChatTab
+              isGuest={Boolean(user?.isGuest)}
+              messages={chatMessages}
+              isTyping={chatTyping}
+              onSendMessage={handleSendChatMessage}
+              onSignInClick={handleGuestChatSignIn}
             />
           )}
 

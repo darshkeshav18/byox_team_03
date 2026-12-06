@@ -1,0 +1,220 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Lock, Mic, Send } from 'lucide-react';
+import {
+  clampChatDraft,
+  MAX_CHAT_CHARS,
+  SUGGESTION_CHIPS,
+  validateChatInput,
+  VOICE_COMING_SOON_NOTE,
+} from '../lib/chatClient.js';
+
+export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, onSignInClick }) {
+  const [draft, setDraft] = useState('');
+  const [hitLimitNote, setHitLimitNote] = useState(false);
+  const [micNoteVisible, setMicNoteVisible] = useState(false);
+
+  const messagesEndRef = useRef(null);
+  const micTimerRef = useRef(null);
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    if (messagesEndRef.current && typeof messagesEndRef.current.scrollIntoView === 'function') {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages, isTyping]);
+
+  useEffect(() => {
+    return () => {
+      if (micTimerRef.current) clearTimeout(micTimerRef.current);
+    };
+  }, []);
+
+  if (isGuest) {
+    return (
+      <div id="tab-chat" className="tab-content active chat-tab-root">
+        <div className="chat-guest-wrapper">
+          <div id="chat-guest-card" className="card chat-guest-card">
+            <div className="chat-guest-icon" aria-hidden="true">
+              <Lock size={26} />
+            </div>
+            <h3>Sign in to use the AI Assistant</h3>
+            <p>
+              Guest Mode stays 100% offline. Sign in to preview the MoneyWise AI Assistant experience.
+            </p>
+            <button type="button" id="btn-chat-guest-signin" className="btn btn-primary" onClick={onSignInClick}>
+              Sign In to Continue
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const trimmedCheck = validateChatInput(draft);
+  const canSend = trimmedCheck.valid && !isTyping;
+  const showCounter = draft.length >= 400;
+  const isWelcomeState = messages.length === 0 && !isTyping;
+
+  const resizeTextarea = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 108)}px`;
+  };
+
+  const handleDraftChange = (e) => {
+    const next = clampChatDraft(e.target.value);
+    setDraft(next.text);
+    setHitLimitNote(next.hitLimit);
+    resizeTextarea(e.target);
+  };
+
+  const submitMessage = (rawText) => {
+    const check = validateChatInput(rawText);
+    if (!check.valid || isTyping) return;
+    setDraft('');
+    setHitLimitNote(false);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+    onSendMessage(check.content);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitMessage(draft);
+    }
+  };
+
+  const handleMicClick = () => {
+    setMicNoteVisible(true);
+    if (micTimerRef.current) clearTimeout(micTimerRef.current);
+    micTimerRef.current = setTimeout(() => setMicNoteVisible(false), 3500);
+  };
+
+  return (
+    <div id="tab-chat" className="tab-content active chat-tab-root">
+      <div className="chat-shell">
+        {isWelcomeState ? (
+          <div id="chat-welcome-state" className="chat-welcome-state">
+            <h2 className="chat-welcome-heading">
+              How can I assist{' '}
+              <br />
+              you today?
+            </h2>
+            <div className="chat-chips-stack">
+              {SUGGESTION_CHIPS.map((chipText) => (
+                <button
+                  key={chipText}
+                  type="button"
+                  className="chat-suggestion-chip"
+                  onClick={() => submitMessage(chipText)}
+                >
+                  {chipText}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div
+            id="chat-messages-list"
+            className="chat-messages-list"
+            role="log"
+            aria-live="polite"
+            aria-label="AI Assistant messages"
+          >
+            {messages.map((msg, idx) => {
+              const isUser = msg.role === 'user';
+              return (
+                <div key={idx} className={`chat-row ${isUser ? 'user' : 'assistant'}`}>
+                  {!isUser && (
+                    <span className="chat-mw-avatar" aria-hidden="true">
+                      MW
+                    </span>
+                  )}
+                  <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
+                    {msg.content}
+                  </div>
+                </div>
+              );
+            })}
+
+            {isTyping && (
+              <div className="chat-row assistant" aria-label="AI Assistant is typing">
+                <span className="chat-mw-avatar" aria-hidden="true">
+                  MW
+                </span>
+                <div className="chat-bubble assistant chat-typing-bubble">
+                  <span className="chat-typing-dot" />
+                  <span className="chat-typing-dot" />
+                  <span className="chat-typing-dot" />
+                </div>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+        )}
+
+        <div className="chat-composer-dock">
+          {(micNoteVisible || showCounter || hitLimitNote) && (
+            <div className="chat-composer-meta">
+              {micNoteVisible && (
+                <span id="chat-mic-note" className="chat-meta-note" role="status">
+                  {VOICE_COMING_SOON_NOTE}
+                </span>
+              )}
+              {hitLimitNote && (
+                <span id="chat-limit-note" className="chat-meta-limit" role="status">
+                  Maximum 500 characters reached.
+                </span>
+              )}
+              {showCounter && (
+                <span id="chat-char-counter" className={`chat-char-counter${hitLimitNote ? ' at-limit' : ''}`}>
+                  {draft.length}/{MAX_CHAT_CHARS}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="chat-input-pill">
+            <textarea
+              ref={textareaRef}
+              id="chat-input-field"
+              className="chat-input-field"
+              rows={1}
+              maxLength={MAX_CHAT_CHARS}
+              placeholder="Ask me anything..."
+              aria-label="Ask me anything"
+              value={draft}
+              onChange={handleDraftChange}
+              onKeyDown={handleKeyDown}
+            />
+            <div className="chat-input-actions">
+              <button
+                type="button"
+                id="btn-chat-mic"
+                className="chat-circle-btn mic"
+                aria-label="Voice input"
+                title="Voice input"
+                onClick={handleMicClick}
+              >
+                <Mic size={17} />
+              </button>
+              <button
+                type="button"
+                id="btn-chat-send"
+                className="chat-circle-btn send"
+                aria-label="Send message"
+                title="Send message"
+                disabled={!canSend}
+                onClick={() => submitMessage(draft)}
+              >
+                <Send size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
