@@ -103,3 +103,15 @@ This log records every technical assumption or conservative choice made during t
 - **Decision:** Build the AI Assistant tab as a pure React/CSS UI prototype isolated behind a single client boundary (`sendChatMessage(message, history)` in `frontend/src/lib/chatClient.js`), replacing `Settings` in the mobile bottom navigation bar (`MobileNavBar.jsx`) with `AI Assistant` (`MW` circular badge icon) while keeping `Settings` (`#nav-settings`) in the three-bar hamburger drawer and desktop `Sidebar.jsx`.
 - **Reason:** Allows live UI demonstration without backend endpoints, AI keys, database changes, or network requests, keeps mobile bottom navigation at four uncluttered slots, preserves `Settings` accessibility (drawer link, header initials shortcut, and Step 9 walkthrough tour targeting `#tab-settings`), and lets the future FastAPI `POST /api/chat` backend swap into `chatClient.js` without UI component changes.
 - **Alternative Rejected:** Adding a 5th overcrowded tab to the mobile bottom bar, or adding temporary mock `/api/chat` backend routes before backend AI architecture is finalized.
+
+### 17. Regular `--no-ff` Merge to `main` & Non-Destructive Rollback Plan (`be6095124180e70f3eaccb4859d32d2d03b4850f`)
+- **Decision:** Merged `chatbot-ui-prototype` into `main` using `git merge --no-ff chatbot-ui-prototype` (merge commit `be6095124180e70f3eaccb4859d32d2d03b4850f`) with pre-merge safety tag `pre-chatbot-ui-merge` anchored at `8edd4e335b53197417ad57bb6af5e747e763ef04`.
+- **Reason:** Preserves linear rollback semantics on `main` without rewriting history or requiring force-push, and deploys cleanly to `https://byox-team-03.vercel.app/` (and the thin Android WebView APK pointing to it) with zero backend or Android changes.
+- **Git Rollback Commands (documented, do not force-push):**
+  ```bash
+  git checkout main
+  git pull origin main
+  git revert -m 1 be6095124180e70f3eaccb4859d32d2d03b4850f
+  git push origin main
+  ```
+- **Vercel Instant Rollback Option:** Open **Vercel Dashboard → `byox-team-03` → Deployments**, select the previous `8edd4e3` production deployment, and click **Promote to Production** to restore the previous bundle immediately while preparing any Git revert commit.
