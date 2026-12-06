@@ -115,3 +115,13 @@ This log records every technical assumption or conservative choice made during t
   git push origin main
   ```
 - **Vercel Instant Rollback Option:** Open **Vercel Dashboard → `byox-team-03` → Deployments**, select the previous `8edd4e3` production deployment, and click **Promote to Production** to restore the previous bundle immediately while preparing any Git revert commit.
+## Admin-only chatbot demo
+
+- The server checks the account's current admin status for each chat request. The signed-in user payload exposes the same policy through `capabilities.chat`. Guests and signed-in non-admins retain their existing experiences.
+- Consent is stored in browser storage per device and origin. Revisit device-only consent before opening chat beyond admins. The provider for this branch is the keyless FakeProvider. Conversation history stays in React state and usage records contain metadata only.
+- Quotas are 30 requests per admin and 100 across all admins per IST day, plus 5 requests per admin in a rolling minute. Reservations count before provider work so overlapping requests cannot exceed the configured limits.
+- Food combines Groceries, Food Delivery, and Dining Out. Ledger rows have no reliable merchant identity, so shop-name search remains open under TC-03. Chat goal estimates count explicit Savings → Emergency Fund debits whose note equals `Goal Injection: <goal name>`. The rate uses the current IST month and up to two earlier calendar months since goal creation, including months with zero contributions. Goal names are the only link on existing rows, so identically named goals need clarification.
+- The admin starter asks about the Wants budget. The dashboard's Available Balance is computed in browser-local JavaScript and can differ at a month boundary from a server calculation using IST. The preview starter is retained.
+- Existing ingest dates are derived in UTC. Captures from midnight through 05:29 IST may fall into the preceding ledger date. A separate change could derive the reporting date in IST from trusted capture timestamps and define how to handle older entries without a timestamp.
+- Existing browser saves can delete and recreate transactions from stale browser state. A separate change could use row-level create/update/delete operations keyed by stable transaction IDs, leaving capture metadata and new server rows intact, with a concurrency test covering a capture arriving during a browser edit.
+- Draft app-help entries require review before activation. Pricing and plan-limit tests TC-05 and TC-22 are deferred. Audit and investment tools are outside the demo.
