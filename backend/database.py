@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 10080  # 7 days
     admin_usernames: str = ""
+    llm_provider: str = ""
+    chat_daily_user_limit: int = Field(default=30, gt=0)
+    chat_daily_global_limit: int = Field(default=100, gt=0)
+    chat_minute_user_limit: int = Field(default=5, gt=0)
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(
