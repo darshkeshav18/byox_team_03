@@ -24,10 +24,13 @@ from backend.schemas import (
     PreferencesSchema,
     ProfileSchema,
     SubscriptionSchema,
+    UserCapabilities,
     UserDataPayload,
+    UserDataResponse,
     UserDataSyncResponse,
 )
 from backend.security import get_current_user
+from backend.services.chat_access import can_use_chat
 
 router = APIRouter(prefix="/api/user", tags=["user-data"])
 
@@ -94,11 +97,11 @@ def _reassemble_warned_thresholds(warnings: list[BudgetThresholdWarning]) -> dic
     return result
 
 
-@router.get("/data", response_model=UserDataPayload)
+@router.get("/data", response_model=UserDataResponse)
 def get_user_data(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> UserDataPayload:
+) -> UserDataResponse:
     """Fetch and reassemble the authenticated user's normalized finance data."""
     profile_row = db.query(UserProfile).filter(UserProfile.user_id == current_user.id).first()
     prefs_row = db.query(UserPreferences).filter(UserPreferences.user_id == current_user.id).first()
@@ -154,7 +157,8 @@ def get_user_data(
         warnedThresholds=_reassemble_warned_thresholds(warnings),
     )
 
-    return UserDataPayload(
+    return UserDataResponse(
+        capabilities=UserCapabilities(chat=can_use_chat(current_user)),
         profile=profile_out,
         expenses=[serialize_transaction(t) for t in txns],
         investments=build_investment_holdings(txns),
