@@ -66,14 +66,14 @@ Never edit their file. Do not create any other agent-context file.
 - 2026-12-07: only `docs/HANDOFF-categorization.md` is created as a coordination file.
 - 2026-12-07: this handoff and the Phase 1 plan (below) are approved.
 - 2026-12-07: the browser-save bug will be fixed later by Samhita's side; it is not a priority now.
-  Consequence for B (Claude's proposal, not yet approved): do not put B data in new columns on
+  Consequence for B (approved 2026-12-07): do not put B data in new columns on
   `transactions`, because every browser save recreates those rows. Keep it in a separate table
   keyed by `user_id` + the transaction's `external_id`, which survives a browser save.
   A payment captured moments before a stale browser save can still disappear until the bug is fixed.
 
 Still open (do not assume answers):
 1. (answered above)
-2. Migration order: B's first migration must sit on top of `0002_chat_usage`, which is not on `main`.
+2. (answered) B waits for `chatbot-backend` to merge into `main`, then rebases and creates `0003_...` on top of `0002_chat_usage`.
 3. IST date fix for new rows only: approved or not?
 4. May the categorizer refine the category inside a bucket the user tapped on the popup?
 5. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
@@ -97,7 +97,7 @@ Still open (do not assume answers):
     `backend/services/categorizer/` (`merchant.py`, `rules.py`),
     `shared/fixtures/categorizer_fixtures.json`, `backend/tests/test_categorizer_rules.py`.
 - Next (Phase 1, each needs the answer shown):
-  - New side table for B data + migration `0003_...` (needs answer 2 and approval of the side-table proposal).
+  - New side table for B data + migration `0003_...` (approved; WAITING for `chatbot-backend` to merge into `main` first).
   - Call the rules from `routers/ingest.py`; add the fields to `schemas.py` and `serialize_transaction` (answers 1, 2, 4).
   - Confirm / change category endpoint in `routers/transactions.py`.
   - "Suggested" badge and one-tap confirm in `ExpensesTab.jsx`.
