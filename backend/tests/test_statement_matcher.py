@@ -35,10 +35,13 @@ def test_exact_match_and_the_four_outcomes():
         [row("s1", 450, 3, "UPI/DEMO CAFE"), row("s2", 1200, 5, "DEMO MART"), row("s3", 75, 9, "ATM FEE")],
         [entry("l1", 450, 3, "Demo Cafe"), entry("l2", 1200, 4, "Demo Mart"), entry("l3", 999, 20, "Cash to friend")],
     )
-    assert ids(result.matched) == [("s1", "l1")]
-    assert ids(result.different) == [("s2", "l2")]
-    assert result.different[0].differences == ("date",)
-    assert result.different[0].matched_by == "amount_date"
+    # s2 / l2 are one day apart: still a normal match (Verified), with both dates kept.
+    assert ids(result.matched) == [("s1", "l1"), ("s2", "l2")]
+    assert result.different == []
+    late = next(m for m in result.matched if m.statement_row.row_id == "s2")
+    assert late.matched_by == "amount_date" and late.differences == () and late.date_gap_days == 1
+    assert (late.statement_row.date.day, late.ledger_entry.date.day) == (5, 4)
+    assert next(m for m in result.matched if m.statement_row.row_id == "s1").date_gap_days == 0
     assert [r.row_id for r in result.statement_only] == ["s3"]
     assert [e.id for e in result.ledger_only] == ["l3"]
     assert result.ambiguous == []
@@ -53,7 +56,11 @@ def test_date_window_and_direction_are_respected():
     assert len(result.statement_only) == 2 and len(result.ledger_only) == 2
 
     wider = match_statement_to_ledger([row("s1", 500, 10)], [entry("l1", 500, 13)], date_window_days=3)
-    assert ids(wider.different) == [("s1", "l1")]
+    assert ids(wider.matched) == [("s1", "l1")]
+    assert wider.matched[0].date_gap_days == 3
+
+    two_days = match_statement_to_ledger([row("s1", 500, 10)], [entry("l1", 500, 12)])
+    assert ids(two_days.matched) == [("s1", "l1")] and two_days.different == []
 
 
 def test_reference_match_wins_and_reports_amount_and_date_corrections():
@@ -64,7 +71,28 @@ def test_reference_match_wins_and_reports_amount_and_date_corrections():
     assert ids(result.different) == [("s1", "l1")]
     assert result.different[0].matched_by == "reference"
     assert result.different[0].differences == ("amount", "date")
+    assert result.different[0].date_gap_days == 6
     assert [e.id for e in result.ledger_only] == ["l2"]
+
+
+def test_reference_match_only_counts_amount_or_far_off_dates_as_corrections():
+    same_amount_next_day = match_statement_to_ledger(
+        [row("s1", 450, 3, reference="412345678901")], [entry("l1", 450, 2, reference="412345678901")]
+    )
+    assert ids(same_amount_next_day.matched) == [("s1", "l1")]
+    assert same_amount_next_day.matched[0].matched_by == "reference"
+    assert same_amount_next_day.matched[0].date_gap_days == 1
+
+    amount_only = match_statement_to_ledger(
+        [row("s1", 451, 3, reference="412345678901")], [entry("l1", 450, 2, reference="412345678901")]
+    )
+    assert amount_only.different[0].differences == ("amount",)
+
+    date_far_off = match_statement_to_ledger(
+        [row("s1", 450, 9, reference="412345678901")], [entry("l1", 450, 2, reference="412345678901")]
+    )
+    assert date_far_off.matched == []
+    assert date_far_off.different[0].differences == ("date",)
 
 
 def test_conflicting_references_never_match_on_amount():

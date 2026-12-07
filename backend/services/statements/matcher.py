@@ -8,6 +8,12 @@ Order of evidence:
    direction, dates no more than `date_window_days` apart. Closer dates win,
    then more similar text.
 
+What counts as a correction: a different amount, or a date further apart than
+`date_window_days` (only possible on a reference match; the user confirms it).
+A date that is merely 1-2 days off with the same amount is a normal match:
+banks often post a payment a day or two late. Both dates are kept, and the gap
+is reported in `Match.date_gap_days`.
+
 The matcher never guesses between look-alikes. If it cannot tell which ledger
 entry belongs to a statement row, the whole group is returned as ambiguous.
 """
@@ -62,7 +68,8 @@ class Match:
     statement_row: StatementRow
     ledger_entry: LedgerEntry
     matched_by: str  # "reference" | "amount_date"
-    differences: tuple[str, ...] = ()  # any of "amount", "date"
+    differences: tuple[str, ...] = ()  # any of "amount", "date" (date only when beyond the window)
+    date_gap_days: int = 0  # days between the two dates; both dates stay on the row and the entry
 
 
 @dataclass(frozen=True)
@@ -75,8 +82,8 @@ class AmbiguousGroup:
 
 @dataclass
 class MatchResult:
-    matched: list[Match] = field(default_factory=list)  # same amount and date
-    different: list[Match] = field(default_factory=list)  # same payment, statement differs
+    matched: list[Match] = field(default_factory=list)  # same amount, dates within the window
+    different: list[Match] = field(default_factory=list)  # same payment, amount differs or date far off
     ambiguous: list[AmbiguousGroup] = field(default_factory=list)
     statement_only: list[StatementRow] = field(default_factory=list)
     ledger_only: list[LedgerEntry] = field(default_factory=list)
@@ -111,13 +118,18 @@ def _conflicting_references(row: StatementRow, entry: LedgerEntry) -> bool:
     return bool(row_ref and ledger_ref and row_ref != ledger_ref)
 
 
-def _differences(row: StatementRow, entry: LedgerEntry) -> tuple[str, ...]:
+def _date_gap(row: StatementRow, entry: LedgerEntry) -> int:
+    return abs((row.date - entry.date).days)
+
+
+def _make_match(row: StatementRow, entry: LedgerEntry, matched_by: str, date_window_days: int) -> Match:
+    gap = _date_gap(row, entry)
     found = []
     if row.amount_paise != entry.amount_paise:
         found.append("amount")
-    if row.date != entry.date:
+    if gap > date_window_days:
         found.append("date")
-    return tuple(found)
+    return Match(row, entry, matched_by, tuple(found), gap)
 
 
 def _tied(score_a: tuple[int, float], score_b: tuple[int, float]) -> bool:
@@ -142,7 +154,7 @@ def match_statement_to_ledger(
         for e in free_entries:
             entry = ledger_entries[e]
             if row.direction == entry.direction and _same_reference(row, entry):
-                pairs.append(Match(row, entry, "reference", _differences(row, entry)))
+                pairs.append(_make_match(row, entry, "reference", date_window_days))
                 free_rows.remove(r)
                 free_entries.remove(e)
                 break
@@ -156,7 +168,7 @@ def match_statement_to_ledger(
             entry = ledger_entries[e]
             if row.amount_paise != entry.amount_paise or row.direction != entry.direction:
                 continue
-            gap = abs((row.date - entry.date).days)
+            gap = _date_gap(row, entry)
             if gap > date_window_days or _conflicting_references(row, entry):
                 continue
             scores[(r, e)] = (gap, _text_similarity(entry.description, row.description))
@@ -195,9 +207,7 @@ def match_statement_to_ledger(
         rival_entries = {x for x in leftover_entries if (r, x) in scores and _tied(scores[(r, x)], scores[(r, e)])}
         rival_rows = {x for x in leftover_rows if (x, e) in scores and _tied(scores[(x, e)], scores[(r, e)])}
         if not rival_entries and not rival_rows:
-            pairs.append(
-                Match(statement_rows[r], ledger_entries[e], "amount_date", _differences(statement_rows[r], ledger_entries[e]))
-            )
+            pairs.append(_make_match(statement_rows[r], ledger_entries[e], "amount_date", date_window_days))
             continue
         rows, entries = {r} | rival_rows, {e} | rival_entries
         for group in [g for g in groups if g[0] & rows or g[1] & entries]:
