@@ -13,10 +13,11 @@
 ## Next
 
 - Fetch and read this handoff and Workstream B's handoff when resuming.
-- Stage 1 is a separate `ledger-save-fix` branch from fresh `origin/main`. Await Samhita's approval of the plan and answer on whether `0002_chat_usage` was applied to any real or shared database. Stage 2 waits for her confirmation that the ledger fix is on main.
-- Stage 2 targets Gemini and hybrid retrieval with explicit consent and the owner-controlled public rollout gate. Stop for review after retrieval, before wiring the final chat flow.
+- Stage 1 is ready for owner review on `ledger-save-fix` at `5986533`. Baseline-to-`0002_ledger_save` upgrade, downgrade, and schema parity passed on isolated SQLite. Pytest passed 38 tests, Vitest passed 21, and the frontend build passed. Stage 2 waits for Samhita to confirm Stage 1 is on main.
+- Assume `0002_chat_usage` is unapplied until Samhita confirms. Once she approves the head order, the planned chain is `0001_initial` → `0002_ledger_save` → `0003_chat_usage`. No chatbot migration changes have been made.
+- Stage 2 targets Gemini and hybrid retrieval with explicit consent and the owner-controlled public rollout gate. Stop for review after 2b (usage and provider), before retrieval. Stop again after 2c (retrieval), before wiring the final chat flow.
 - The help drafts below are approved. TC-03 remains open where the ledger lacks reliable merchant evidence. TC-05 and TC-22 are deferred. Audit and investment tools are outside scope.
-- UTC capture dates and destructive browser ledger saves remain as tracked limitations in `docs/DECISIONS.md`. The browser-save fix is the next separate task when requested.
+- The browser-save fix awaits merge. The UTC capture date limitation remains tracked in `docs/DECISIONS.md`.
 - Deployment and merge are owner actions. Provider evaluation uses synthetic data only.
 
 ## Verification commands
