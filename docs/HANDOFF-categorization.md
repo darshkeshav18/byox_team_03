@@ -51,9 +51,9 @@ Never edit their file. Do not create any other agent-context file.
 
 | Problem | Where | Status |
 |---|---|---|
-| Every browser save deletes and recreates all of a user's transactions, wiping capture data and any new B columns | `sync_user_data`, `backend/routers/user_data.py` | OPEN. Owner: chatbot side (Samhita), to be fixed later, not a priority. B must not touch it and must design around it (see section 4) |
-| Capture date stored in UTC (00:00-05:29 IST lands on the previous day) | `routers/ingest.py`, `routers/transactions.py` | OPEN, fix proposed (IST, new rows only), not approved |
-| Statement picker is fake ("12 entries logged") | `frontend/src/components/StatementUploadModal.jsx` | OPEN |
+| Every browser save deletes and recreates all of a user's transactions, wiping capture data and any new B columns | `sync_user_data`, `backend/routers/user_data.py` | FIXED on `main` by Samhita (`0002_ledger_save`, merged 2026-12-07). Rows are edited in place; capture data is kept. Her code: do not edit |
+| Capture date stored in UTC (00:00-05:29 IST lands on the previous day) | `routers/ingest.py`, `routers/transactions.py` | OPEN. Not in this phase (answer 2). Do not touch |
+| Statement picker is fake ("12 entries logged") | `frontend/src/components/StatementUploadModal.jsx` | Approved to replace with an honest message (Phase 1A-4) |
 | 5-second rule can merge two real same-amount payments | `routers/ingest.py` | Known, inherited, unchanged |
 | Raw SMS kept forever in `transactions.raw_text` and the phone queue | `models.py`, `ApiClient.kt` | OPEN, retention rule undecided |
 | Popup sets only a bucket ("Other Needs" etc.), never a category | `routers/transactions.py` | Known, design must allow for it |
@@ -63,86 +63,104 @@ Never edit their file. Do not create any other agent-context file.
 
 ## 4. Decisions and answers from Toshimah
 
-- 2026-12-07: only `docs/HANDOFF-categorization.md` is created as a coordination file.
-- 2026-12-07: this handoff and the Phase 1 plan (below) are approved.
-- 2026-12-07: the browser-save bug will be fixed later by Samhita's side; it is not a priority now.
-  Consequence for B (approved 2026-12-07): do not put B data in new columns on
-  `transactions`, because every browser save recreates those rows. Keep it in a separate table
-  keyed by `user_id` + the transaction's `external_id`, which survives a browser save.
-  A payment captured moments before a stale browser save can still disappear until the bug is fixed.
-- 2026-12-07: approved and built as stand-alone code (not called by the app): reference extractor,
-  statement-to-ledger matcher, redaction function.
-- 2026-12-07: approved and built as stand-alone code: CSV statement parser (built-in `csv` only,
-  no new package) and clean-up of run-together merchant names. The matcher was not changed.
-- History of categorization rewritten on 2026-12-07 to remove AI co-author trailers (approved by
-  Toshimah, one-time exception). File content is unchanged; only commit hashes and messages changed.
-  The no-force-push rule applies again. Commits carry no co-author or AI attribution lines.
+- Only `docs/HANDOFF-categorization.md` is created as a coordination file. No other agent-context file.
+- Commits and PRs carry no AI co-author or attribution lines; Toshimah is the only author.
+  (History was rewritten once on 2026-12-07 to remove such lines, a one-time approved exception.
+  The no-force-push rule applies again. Local branch `backup-categorization-before-rewrite` must not be deleted.)
+- The browser-save bug was Samhita's to fix and is now fixed on `main` (see section 3). Never edit her fix.
+- B's data goes in its OWN separate table, linked to a transaction by `ledger_id` (unique per user,
+  permanent). Not `external_id`: some old rows share one.
+- B's first migration waits until `chatbot-backend` is merged into `main` and will be `0005`
+  (after her `0003_chat_usage` and `0004_chat_keyword_search`).
+- Answers given 2026-12-07:
+  1. Popup taps: if the user tapped a bucket, the rules may pick the category inside that same bucket.
+     Never change the bucket the user chose.
+  2. IST dates: not in this phase. Leave the UTC date bug alone.
+  3. Dashboards: Suggested rows count in dashboards and reports (real payments; only the category is a guess).
+  4. Statement picker: replace the fake "12 entries logged" with an honest "coming soon" message. No fake success.
+  5. Date difference: same amount and direction, 1-2 days apart = Verified, keeping both dates. Only a
+     different amount, or a date the user confirms is wrong, = Corrected. (Matcher updated.)
+- Hard rules for Phase 1:
+  - Any category change from the UI goes through Samhita's existing edit path (`commitFinanceData`,
+    `ledgerChanges`, `row_version`). Never bypass it.
+  - Shared files: small ADDITIONS only; show Toshimah the exact lines and get an OK before editing.
+  - New frontend API calls go in `frontend/src/lib/categorizationApi.js`, not `api.js`.
+  - Bring `main` in with `git merge origin/main` (not rebase). Never force-push.
+- Approved shared-file additions for Phase 1A (approved 2026-12-07, not yet made unless section 5 says so):
+  - `backend/main.py`: `from backend.routers import categorization` after the `backend.security` import,
+    and `app.include_router(categorization.router)` after `app.include_router(ingest.router)`.
+  - `frontend/src/App.jsx`: a `handleApplySuggestedCategory(id, bucket, category)` handler after
+    `handleDeleteExpense` that calls `commitFinanceData({ nextExpenses })`, and the prop
+    `onApplySuggestedCategory={handleApplySuggestedCategory}` on `<ExpensesTab>`.
 
 Still open (do not assume answers):
-1. (answered above)
-2. (answered) B waits for `chatbot-backend` to merge into `main`, then rebases and creates `0003_...` on top of `0002_chat_usage`.
-3. IST date fix for new rows only: approved or not?
-4. May the categorizer refine the category inside a bucket the user tapped on the popup?
-5. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
-6. May `StatementUploadModal` stop claiming "12 entries logged"?
-7. Banks and CSV / Excel layouts first, with anonymized samples.
-8. For old rows, what counts as a user-chosen category?
-9. Do Suggested rows count in dashboards, reports and chatbot answers?
-10. Import entry point: onboarding picker or ledger?
-11. Statement-only rows and ambiguous matches after review.
-12. Retention of statement data and raw SMS; contents of each export.
-13. Which parts of B are available before Pro exists?
-14. AI provider and spending cap.
-15. Should a date difference of 1-2 days with the same amount count as Verified (keeping both dates) instead of 'different'/Corrected?
-16. Excel statements need a new package (`openpyxl`) in shared config files: when, and who tells Samhita?
+1. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
+2. Banks and CSV / Excel layouts first, with anonymized samples.
+3. For old rows, what counts as a user-chosen category?
+4. Do Suggested rows count in chatbot answers? (Dashboards and reports: yes.)
+5. Import entry point: onboarding picker or ledger?
+6. Statement-only rows and ambiguous matches after review.
+7. Retention of statement data and raw SMS; contents of each export.
+8. Which parts of B are available before Pro exists?
+9. AI provider and spending cap for B. (The chatbot side uses Gemini.)
+10. Excel statements need a new package (`openpyxl`) in shared config files: when, and who tells Samhita?
+11. Private payee names and non-phone UPI IDs survive redaction: acceptable for the AI step?
 
 ## 5. Current state
 
-- Branch: `categorization` (from `origin/main` at `3914e8d`).
-- Last code/docs commit before this handoff update: `e74f694` (after the history rewrite; the old
-  hashes such as `0ca263b` no longer exist on GitHub). Run `git log -1 --oneline` for the branch tip.
-- Done:
-  - Read-only review and Understanding Report.
-  - Rules categorizer as pure functions, not yet called by any route:
-    `backend/services/categorizer/` (`merchant.py`, `rules.py`),
-    `shared/fixtures/categorizer_fixtures.json`, `backend/tests/test_categorizer_rules.py`.
-  - Also pure and not yet called by any route (assumptions in `docs/DECISIONS.md` section 19):
-    `backend/services/statements/reference.py` (reference-number extraction),
-    `backend/services/statements/matcher.py` (one-to-one matching, amounts in paise),
-    `backend/services/categorizer/redact.py` (redaction before any AI call),
-    with `backend/tests/test_statement_reference.py`, `test_statement_matcher.py`, `test_redaction.py`.
-  - `backend/services/statements/parser.py`: CSV statement parser (`parse_statement_csv`), tested on
-    two invented layouts in `shared/fixtures/statements/` (`backend/tests/test_statement_parser.py`).
-    Assumptions in `docs/DECISIONS.md` section 20.
-  - Rules now also match run-together merchant names and drop company filler words.
-- Not started, can be done without the merge: nothing further is approved. Ideas: an evaluation
-  script for rule accuracy on a labelled synthetic set; real anonymized bank layouts for the parser.
-- Next (Phase 1, each needs the answer shown):
-  - New side table for B data + migration `0003_...` (approved; WAITING for `chatbot-backend` to merge into `main` first).
-  - Call the rules from `routers/ingest.py`; add the fields to `schemas.py` and `serialize_transaction` (answers 1, 2, 4).
-  - Confirm / change category endpoint in `routers/transactions.py`.
-  - "Suggested" badge and one-tap confirm in `ExpensesTab.jsx`.
-- Latest Alembic revision: `0001_initial` on `main`; `0002_chat_usage` on
-  `chatbot-backend` (not merged, checked 2026-12-07). B has created no migration. B must not create `0002`.
-- Chatbot side's plan (from their handoff, 2026-12-07): Stage 1 is the browser-save fix on a new
-  branch `ledger-save-fix` (no commits yet); Stage 2 (Gemini provider) waits until that fix is on
-  `main`. So the fix may reach `main` before `chatbot-backend`. Re-check the Alembic heads and the
-  agreed order with Toshimah before creating `0003`.
+- Branch: `categorization`. `origin/main` (`6c8cf7c`) was merged in on 2026-12-07.
+  Run `git log -1 --oneline` for the branch tip.
+- Done (all pure code, not called by the app):
+  - `backend/services/categorizer/`: `rules.py` (merchant rules, run-together names), `merchant.py`
+    (name clean-up), `redact.py` (redaction before any AI call).
+  - `backend/services/statements/`: `reference.py` (reference numbers), `parser.py` (CSV statements,
+    built-in `csv` only), `matcher.py` (one-to-one matching in paise; 1-2 day gaps are matches and the
+    gap is in `Match.date_gap_days`).
+  - Tests: `backend/tests/test_categorizer_rules.py`, `test_redaction.py`, `test_statement_*.py`.
+    Fixtures: `shared/fixtures/categorizer_fixtures.json`, `shared/fixtures/statements/`.
+  - Assumptions: `docs/DECISIONS.md` sections 18 to 21.
+- Phase 1A (approved 2026-12-07; no migration; one sub-step at a time, report and wait after each):
+  - 1A-1 DONE: merged `origin/main`, switched the link to `ledger_id`, matcher updated for answer 5.
+  - 1A-2 NEXT: `GET /api/categorization/suggestions` in new `backend/routers/categorization.py`.
+    Read-only, saves nothing. Rule suggestions for the user's debit rows that are Uncategorized or
+    exactly "Other Needs / Other Wants / Other Savings", keyed by `ledger_id`, merchant text from the
+    row's `note`. For an "Other ..." row the suggestion stays inside that bucket. Plus the two
+    approved lines in `main.py`.
+  - 1A-3: "Suggested: <category>" badge in `ExpensesTab.jsx` with Confirm (one tap, through her save
+    path via the approved `App.jsx` handler) and Change (opens the existing edit window).
+    API call in new `frontend/src/lib/categorizationApi.js`. Signed-in users only.
+  - 1A-4: `StatementUploadModal.jsx` shows an honest "coming soon" message, no file picker, and does
+    not mark the bank as linked.
+- Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
+  run the rules during ingest and store prediction, source and confidence; record "user chose this
+  category" on confirm or change. Capture must never fail because of categorization.
+- Later, do not start: 2 merchant memory, 3 AI step via Samhita's wrapper with redaction and opt-in,
+  4 Android popup, 5 real statement upload and preview, 6 exports, 7 PDF / more banks, 8 accuracy,
+  privacy review, real-phone test.
+- Known limits of Phase 1A: no suggestions in Guest Mode; a badge cannot be dismissed for good until
+  the B table exists; dashboards are unchanged because nothing is applied until the user confirms.
+- Alembic (checked 2026-12-07): `main` head is `0002_ledger_save`. `chatbot-backend` (not merged) has
+  `0003_chat_usage` and `0004_chat_keyword_search`. B has created no migration. Fetch and list heads
+  before creating one; if two heads appear, stop and ask.
+- How the ledger works now (Samhita's fix, on `main`): each transaction has `ledger_id`,
+  `row_version` and `create_key`. In the browser a row's `id` is its `ledger_id`. Saves send explicit
+  creates, edits and deletes (`frontend/src/lib/ledgerSync.js`); an edit changes only user-editable
+  fields and bumps `row_version`; a stale version gets a 409 "please refresh".
 - Test commands (from the repo root):
   - `python -m pytest -q`
   - `npm --prefix frontend test`
   - `npm --prefix frontend run build`
   - `cd android && ./gradlew testDebugUnitTest` (only if Android changes)
-- Unfinished: nothing half-done. No shared file has been edited except an
-  appended section in `docs/DECISIONS.md`.
+- Unfinished: nothing half-done.
 
 ## 6. Parallel-work rules
 
 - Workstream A (Samhita + Codex, chatbot) owns: `backend/routers/chat.py`,
-  `backend/services/chat/**`, the `ChatUsage` model, migration `0002_chat_usage`,
+  `backend/services/chat/**`, the chat models, migrations `0003_chat_usage` and `0004_chat_keyword_search`,
   the `capabilities` field in `routers/user_data.py`, and the chat edits in
   `App.jsx`, `ChatTab.jsx`, `chatClient.js`, `api.js`. Also theirs: the browser-save fix
-  (`sync_user_data`, branch `ledger-save-fix`).
+  (`sync_user_data`, `_apply_ledger_changes`, `ledgerSync.js`, the change-list save in `App.jsx`,
+  `ledger_id` / `row_version` / `create_key`, migration `0002_ledger_save`).
 - B owns: `routers/ingest.py`, `bank_parsers`, categorizer and statement services,
   new B models, statement and export endpoints, the ledger and statement upload
   UI, and the Android popup and `ApiClient` changes.
@@ -152,7 +170,7 @@ Still open (do not assume answers):
 - One Alembic chain. Fetch and list heads before any migration. If A is not
   merged, do not migrate on top of `main`: ask. If two heads appear, stop and ask.
 - Reuse A's LLM wrapper (`backend/services/chat/llm/`) once merged; never build a second one.
-- Fetch at the start of each session; rebase onto `origin/main` often. A is
+- Fetch at the start of each session; bring `main` in with `git merge origin/main` (not rebase). A is
   expected to merge first. Toshimah decides the merge order.
 - Do not touch the browser-save or date bugs without approval.
 - End of session: update sections 4 and 5, commit, push.
