@@ -1,7 +1,7 @@
 # MoneyWise chatbot handoff
 
 - Branch: `chatbot-backend`, with `origin/main` integrated at `6c8cf7c`.
-- Last implementation commit: `870ba93` (Stage 2c keyword retrieval). Run `git rev-parse HEAD` for the current tip.
+- Last implementation commit: `774e788` (chat retrieval and automatic catch-up). Run `git rev-parse HEAD` for the current tip.
 - Latest Alembic revision: `0004_chat_keyword_search`, after `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Check origin again before adding a migration.
 
 ## Done
@@ -12,11 +12,13 @@
 - Stage 1 is merged. The owner confirmed that the old chat revision was unapplied and approved the new order.
 - Stage 2a/2b add the public rollout switch, 18+ consent and revocation, atomic usage reservations, and a free Gemini Flash-Lite route that accepts only fixed generic labels. The paid Gemini and embedding adapters and the fakes remain available. Tests use mocked Gemini payloads and isolated SQLite.
 - Stage 2c adds consent-bound ledger keyword search, a 50-row reconciliation endpoint, and versioned approved help. SQLite and disposable PostgreSQL 16 passed lifecycle and cross-account isolation tests. Full suite: 79 pytest tests, 23 Vitest tests, and frontend build.
+- Free-mode chat now uses approved help and exact merchant totals across all current indexed matches. Signed-in consenting browsers reconcile the index while visible and online. Full suite: 81 pytest tests including local PostgreSQL, 26 Vitest tests, and a successful frontend build.
 
 ## Next
 
 - Fetch and read this handoff and Workstream B's handoff when resuming.
-- Paused after Stage 2c. Wait for Samhita's approval before automatic index catch-up and wiring retrieval into chat answers. Run pooled Neon smoke tests on an owner-approved disposable database before launch. Hosted embeddings and vector search remain deferred.
+- Owner-run checks remain for pooled Neon, a live free-tier Gemini call with synthetic data, and signed-in web and APK behavior. Keep public access off until those checks pass and launch is approved. Hosted embeddings and vector search remain deferred.
+- To try the new chat behavior, use a synthetic admin account, opt in, and add a manual transaction whose note is `Merchant: Example Cafe`. Let the index catch up, then ask “How much did I spend at Example Cafe this month?” or “Can I export to Excel?” No retrieval content goes to Gemini.
 - To smoke-test search locally with a synthetic account and `LLM_PROVIDER=gemini_free`, obtain a receipt with `PUT /api/chat/consent`. Send it as `consentReceipt` to `POST /api/chat/search/index` until `pending` is false. Then call `POST /api/chat/search` with the receipt, `corpus` of `ledger` or `help`, and a `query`. Check that another account's receipt is rejected, an edited row is hidden before reconciliation, and consent withdrawal clears derived data. Use the app's pooled URL for requests and the direct URL for `alembic upgrade 0004_chat_keyword_search` on that disposable database only.
 - When authorized for a provider smoke test, use synthetic data and a key from a Google project verified as Free Tier with Cloud Billing disabled. Set `LLM_PROVIDER=gemini_free`, `GEMINI_FREE_TIER_CONFIRMED=true`, and `GEMINI_PAID_SERVICE_CONFIRMED=false`. The overall limit defaults to 10 calls per rolling 24 hours and should be checked against the project quota.
 - The help drafts below are approved. TC-03 remains open where the ledger lacks reliable merchant evidence. TC-05 and TC-22 are deferred. Audit and investment tools are outside scope.
