@@ -90,6 +90,13 @@ export function updateChatConsent(token, accepted) {
   } : { method: 'DELETE' }, token);
 }
 
+export function requestChatIndexBatch(token, consentReceipt, signal) {
+  return requestJson('/api/chat/search/index', {
+    method: 'POST',
+    body: JSON.stringify({ consentReceipt }),
+    signal,
+  }, token);
+}
 export function syncUserData(token, payload) {
   return requestJson(
     '/api/user/data',

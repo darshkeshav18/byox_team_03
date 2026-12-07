@@ -1,6 +1,7 @@
 """Exercise private indexing and keyword isolation on SQLite or a disposable Postgres."""
 
 import os
+from datetime import datetime
 
 import pytest
 from alembic import command
@@ -12,6 +13,8 @@ from sqlalchemy.orm import sessionmaker
 from backend.database import create_db_engine, get_db, get_settings
 from backend.main import app
 from backend.models import ChatSearchDocument, ChatSearchProgress, Transaction, User
+from backend.services.chat.chat_logic import month_offset
+from backend.services.chat.usage import IST
 from backend.tests.test_chat import register
 from backend.tests.test_phase2_auth_sync import client_and_db
 
@@ -21,6 +24,7 @@ def search_settings(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "gemini_free")
     monkeypatch.setenv("CHAT_PUBLIC_ENABLED", "true")
     monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "false")
+    monkeypatch.setenv("CHAT_MINUTE_USER_LIMIT", "10")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -165,3 +169,59 @@ def test_retrieval_returns_only_approved_help(client_and_db, search_settings):
     excel = _search(client, headers, receipt, "Export an Excel report", "help")
     assert excel[0]["id"] == "excel" and "Excel export isn't available" in excel[0]["answer"]
     assert _search(client, headers, receipt, "how do i replace a tire", "help") == []
+
+
+@pytest.mark.parametrize("database", ["client_and_db", "postgres_db"])
+def test_chat_uses_verified_merchant_totals_and_approved_help(database, request, search_settings):
+    client, sessions = request.getfixturevalue(database)
+    alice = register(client, "merchant_chat_alice")
+    other = register(client, "merchant_chat_other")
+    receipt, other_receipt = _grant(client, alice), _grant(client, other)
+    ref = datetime.now(IST).date()
+    today = ref.isoformat()
+    with sessions() as db:
+        a_id = db.query(User.id).filter_by(username_lower="merchant_chat_alice").scalar()
+        b_id = db.query(User.id).filter_by(username_lower="merchant_chat_other").scalar()
+        rows = [
+            Transaction(
+                user_id=owner, external_id=f"chat-{i}", amount=amount, txn_type=direction,
+                bucket="Wants", category="Dining Out", txn_date=today, note=note, source_type="web",
+            )
+            for i, (owner, amount, note, direction) in enumerate([
+                *[(a_id, 125, "Merchant: Example Cafe", "debit")] * 5,
+                (a_id, 800, "Merchant: Example Cafe Downtown", "debit"),
+                (a_id, 333, "Merchant: Example Cafe", "credit"),
+                (b_id, 990, "Merchant: Example Cafe", "debit"),
+            ])
+        ]
+        db.add_all(rows)
+        db.add(Transaction(
+            user_id=a_id, external_id="previous-cafe", amount=500, txn_type="debit",
+            bucket="Wants", category="Dining Out", txn_date=month_offset(ref, -1).isoformat(),
+            note="Merchant: Example Cafe", source_type="web",
+        ))
+        db.commit()
+        changed_id = rows[0].id
+
+    def ask(question):
+        reply = client.post("/api/chat", headers=alice, json={"message": question, "consentReceipt": receipt})
+        assert reply.status_code == 200
+        return reply.json()
+
+    question = "How much did I spend at Example Cafe this month?"
+    assert "No indexed payments" in ask(question)["reply"]
+    _index(client, alice, receipt)
+    _index(client, other, other_receipt)
+    result = ask(question)
+    assert result["toolsUsed"] == ["merchant_spending"]
+    assert "5 matching payments totaled ₹625" in result["reply"]
+    assert "only indexed payments" in result["reply"]
+    comparison = ask("Compare my spending at Example Cafe this month and last month")
+    assert "Change: ₹125 (+25%)" in comparison["reply"]
+    with sessions() as db:
+        row = db.get(Transaction, changed_id)
+        row.amount = 300
+        db.commit()
+    assert "4 matching payments totaled ₹500" in ask(question)["reply"]
+    assert "Save Split Allocations" in ask("How do I change my budget split?")["reply"]
+    assert "Excel export isn't available" in ask("Can I export to Excel?")["reply"]

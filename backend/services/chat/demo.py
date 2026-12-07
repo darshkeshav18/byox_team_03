@@ -13,7 +13,7 @@ CATEGORIES = {
 CATEGORIES["travel"] = "Transport"
 
 
-def demo_reply(message: str, today: date) -> LLMResponse:
+def demo_reply(message: str, today: date, *, private_search: bool = False) -> LLMResponse:
     question = message.casefold()
 
     def tool(tool_name, **arguments):
@@ -31,6 +31,8 @@ def demo_reply(message: str, today: date) -> LLMResponse:
         return tool("help", topic="pricing")
     if re.search(r"how (?:do|can) i (?:change|set up|export|download|add)|excel|monthly audit", question):
         return tool("help")
+    if private_search and re.match(r"(?:where (?:can|do|are|is)|how (?:do|can) i|can i export|what plans)\b", question):
+        return tool("help")
     if re.search(r"\b(stressed|broke|overwhelmed)\b", question):
         return LLMResponse(text="That sounds hard. If you'd like, I can show where your money went this month.")
     if re.search(r"next (month|week)|in the future", question):
@@ -46,9 +48,20 @@ def demo_reply(message: str, today: date) -> LLMResponse:
     if "available balance" in question:
         return LLMResponse(text="You can check Available Balance on your Dashboard. Try asking how much is left in your Wants budget.")
     if re.search(r"spend|spent|spending|kharcha|compare|biggest category|save more on food", question):
-        category_match = next((label for alias, label in CATEGORIES.items() if re.search(rf"\b{re.escape(alias)}\b", question)), None)
-        food = bool(re.search(r"\bfood\b", question)) and not category_match
-        if re.search(r"\b(?:spend|spent|spending) (?:on|at) [\w&-]+", question) and not (food or category_match):
+        subject = re.search(
+            r"\b(?:spend|spent|spending) (?:on|at) (.+?)"
+            r"(?=\s+(?:today|yesterday|(?:this|last) (?:week|month)|in \w+ \d{4})\b|[?!;]|$)",
+            question,
+        )
+        label = subject.group(1).strip(" .,") if subject else ""
+        if private_search and label:
+            category_match = CATEGORIES.get(label)
+            food = label == "food"
+        else:
+            category_match = next((name for alias, name in CATEGORIES.items() if re.search(rf"\b{re.escape(alias)}\b", question)), None)
+            food = bool(re.search(r"\bfood\b", question)) and not category_match
+        merchant = label if private_search and label and not (food or category_match) else None
+        if subject and not (food or category_match or merchant):
             return LLMResponse(text="I can't search by shop name yet. Try asking about a spending category.")
         start, end = today.replace(day=1), today
         compare = "compare" in question or ("this month" in question and "last month" in question)
@@ -72,6 +85,8 @@ def demo_reply(message: str, today: date) -> LLMResponse:
             start = end = today
         elif "last month" in question and not compare:
             start, end = month_offset(today, -1), start - timedelta(days=1)
+        if merchant:
+            return tool("merchant_spending", merchant=merchant, start=start, end=end, compare=compare)
         return tool("spending", start=start, end=end, compare=compare,
                     top="biggest category" in question,
                     food=food, category=category_match, recipe=bool(re.search(r"cook|recipe", question)),

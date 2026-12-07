@@ -9,7 +9,7 @@ import {
 } from '../lib/chatClient.js';
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
-const TOOL_LABELS = { spending: 'Spending', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
+const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
 
 export default function ChatTab({
   isGuest, canChat, chatConsent, chatFreeRouting, chatFailure, onChatConsent,

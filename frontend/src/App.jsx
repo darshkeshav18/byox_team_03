@@ -36,6 +36,7 @@ import {
   fetchMetaConstants,
   fetchUserData,
   requestChat,
+  requestChatIndexBatch,
   updateChatConsent,
   getStoredToken,
   loginUser,
@@ -53,6 +54,7 @@ import {
 import { chatConsentKey, hasChatCapability, redactChatText, sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
 import { canSyncLedger, ledgerChanges, ledgerRows } from './lib/ledgerSync.js';
+import { startChatIndexCatchUp } from './lib/chatIndex.js';
 
 const TAB_TITLES = {
   dashboard: 'Financial Dashboard',
@@ -776,6 +778,11 @@ export default function App() {
   const canChat = hasChatCapability(user, token, chatAccessToken);
   const consentKey = chatConsentKey(user?.username || '');
   const chatConsent = Boolean(canChat && chatConsentReceipt && localStorage.getItem(consentKey) === chatConsentReceipt);
+
+  useEffect(() => {
+    if (!chatFreeRouting || !chatConsent) return undefined;
+    return startChatIndexCatchUp((signal) => requestChatIndexBatch(token, chatConsentReceipt, signal));
+  }, [chatFreeRouting, chatConsent, token, chatConsentReceipt]);
 
   const handleChatConsent = async (accepted) => {
     try {

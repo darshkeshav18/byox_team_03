@@ -22,7 +22,7 @@ from backend.services.chat.llm.base import LLMResponse
 from backend.services.chat.llm.factory import get_provider
 from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
-from backend.services.chat.retrieval import lock_search_owner, reconcile_batch, search_ledger
+from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
 from backend.services.chat_access import can_use_chat, consent_matches_mode, uses_free_routing
 
@@ -201,7 +201,7 @@ def chat(
         if remaining <= 0:
             raise TimeoutError
         if free:
-            local_answer = demo_reply(redact(message), today)
+            local_answer = demo_reply(redact(message), today, private_search=True)
             response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
             history = [{"role": turn.role, "content": redact(turn.content)} for turn in payload.conversation]
@@ -210,21 +210,24 @@ def chat(
         reply = "" if hosted else response.text
         if response.tool_calls:
             request = response.tool_calls[0]
-            handler = TOOLS.get(request.name)
-            if handler is None or not isinstance(request.arguments, dict):
-                raise ValueError("Unknown or malformed tool call")
-            if request.name == "help":
-                data = {}
+            if free and request.name == "help":
+                answers = search_help(redact(message))
+                reply = answers[0]["answer"] if answers else "I couldn't find an approved MoneyWise help entry for that question."
+            elif free and request.name == "merchant_spending":
+                reply = merchant_spending(db, user_id, payload.consentReceipt, today, request.arguments)
             else:
-                data = get_user_data(current_user, db).model_dump(
+                handler = TOOLS.get(request.name)
+                if handler is None or not isinstance(request.arguments, dict):
+                    raise ValueError("Unknown or malformed tool call")
+                data = {} if request.name == "help" else get_user_data(current_user, db).model_dump(
                     include={"profile", "expenses", "goals", "subscriptions"},
                 )
-            arguments = dict(request.arguments)
-            if request.name == "spending" and hosted:
-                for field in ("start", "end"):
-                    if field in arguments:
-                        arguments[field] = date.fromisoformat(arguments[field])
-            reply = handler(data, today, arguments)
+                arguments = dict(request.arguments)
+                if request.name == "spending" and hosted:
+                    for field in ("start", "end"):
+                        if field in arguments:
+                            arguments[field] = date.fromisoformat(arguments[field])
+                reply = handler(data, today, arguments)
             tools_used.append(request.name)
         if monotonic() >= deadline:
             raise TimeoutError
