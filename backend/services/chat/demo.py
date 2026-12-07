@@ -42,7 +42,7 @@ def demo_reply(message: str, today: date) -> LLMResponse:
         return tool("goals", name=name.group(1) if name else "")
     if re.search(r"budget|on track|\b(wants|needs|savings)\b", question):
         bucket = next((name for name in ("Needs", "Wants", "Savings") if name.lower() in question), None)
-        return tool("budget", bucket=bucket)
+        return tool("budget", bucket=bucket, pace="on track" in question)
     if "available balance" in question:
         return LLMResponse(text="You can check Available Balance on your Dashboard. Try asking how much is left in your Wants budget.")
     if re.search(r"spend|spent|spending|kharcha|compare|biggest category|save more on food", question):

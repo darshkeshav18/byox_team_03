@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
-from backend.database import get_db
+from backend.database import get_db, get_settings
 from backend.models import (
     BudgetThresholdWarning,
     ChatConsent,
@@ -35,7 +35,7 @@ from backend.schemas import (
     UserDataWrite,
 )
 from backend.security import ApiError, get_current_user
-from backend.services.chat_access import can_use_chat
+from backend.services.chat_access import can_use_chat, consent_matches_mode, uses_free_routing
 
 router = APIRouter(prefix="/api/user", tags=["user-data"])
 LEDGER_REFRESH = "Your ledger has changed. Please refresh and try again."
@@ -167,8 +167,12 @@ def get_user_data(
 
     chat_enabled = can_use_chat(current_user)
     consent = db.get(ChatConsent, current_user.id) if chat_enabled else None
+    settings = get_settings()
+    receipt = consent.receipt if consent and consent_matches_mode(consent.receipt, settings) else None
     return UserDataResponse(
-        capabilities=UserCapabilities(chat=chat_enabled, chatConsentReceipt=consent.receipt if consent else None),
+        capabilities=UserCapabilities(
+            chat=chat_enabled, chatConsentReceipt=receipt, chatFreeRouting=uses_free_routing(settings),
+        ),
         profile=profile_out,
         expenses=[serialize_transaction(t) for t in txns],
         investments=build_investment_holdings(txns),

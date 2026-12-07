@@ -156,6 +156,7 @@ class UserDataPayload(BaseModel):
 class UserCapabilities(BaseModel):
     chat: bool
     chatConsentReceipt: str | None = None
+    chatFreeRouting: bool = False
 
 
 class UserDataResponse(UserDataPayload):

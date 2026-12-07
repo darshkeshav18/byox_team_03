@@ -123,6 +123,7 @@ export default function App() {
   const [chatTyping, setChatTyping] = useState(false);
   const [chatAccessToken, setChatAccessToken] = useState(null);
   const [chatConsentReceipt, setChatConsentReceipt] = useState(null);
+  const [chatFreeRouting, setChatFreeRouting] = useState(false);
   const [chatFailure, setChatFailure] = useState(null);
   const chatSendingRef = useRef(false);
   const chatEpochRef = useRef(0);
@@ -338,6 +339,7 @@ export default function App() {
       if (generation !== financeSaveGeneration.current || activeToken !== getStoredToken()) return;
       setChatAccessToken(data.capabilities?.chat === true ? activeToken : null);
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -409,6 +411,7 @@ export default function App() {
       if (getStoredToken() !== res.access_token) return;
       setChatAccessToken(data.capabilities?.chat === true ? res.access_token : null);
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -1183,6 +1186,7 @@ export default function App() {
               isGuest={Boolean(user?.isGuest)}
               canChat={canChat}
               chatConsent={chatConsent}
+              chatFreeRouting={chatFreeRouting}
               chatFailure={chatFailure}
               onChatConsent={handleChatConsent}
               messages={chatMessages}

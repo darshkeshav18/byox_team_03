@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     chat_public_enabled: bool = False
     gemini_api_key: SecretStr = SecretStr("")
     gemini_paid_service_confirmed: bool = False
+    gemini_free_tier_confirmed: bool = False
     embeddings_enabled: bool = False
     chat_daily_cost_microusd: int = Field(default=500_000, gt=0)
     embedding_daily_cost_microusd: int = Field(default=50_000, gt=0)
