@@ -36,6 +36,7 @@ import {
   fetchMetaConstants,
   fetchUserData,
   requestChat,
+  updateChatConsent,
   getStoredToken,
   loginUser,
   registerUser,
@@ -49,7 +50,7 @@ import {
   formatNumber,
   generateId,
 } from './lib/budgetMath.js';
-import { CHAT_CONSENT_KEY, hasChatCapability, redactChatText, sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
+import { chatConsentKey, hasChatCapability, redactChatText, sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
 import { canSyncLedger, ledgerChanges, ledgerRows } from './lib/ledgerSync.js';
 
@@ -121,7 +122,7 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatTyping, setChatTyping] = useState(false);
   const [chatAccessToken, setChatAccessToken] = useState(null);
-  const [chatConsent, setChatConsent] = useState(() => localStorage.getItem(CHAT_CONSENT_KEY) === 'yes');
+  const [chatConsentReceipt, setChatConsentReceipt] = useState(null);
   const [chatFailure, setChatFailure] = useState(null);
   const chatSendingRef = useRef(false);
   const chatEpochRef = useRef(0);
@@ -336,6 +337,7 @@ export default function App() {
       const data = await fetchUserData(activeToken);
       if (generation !== financeSaveGeneration.current || activeToken !== getStoredToken()) return;
       setChatAccessToken(data.capabilities?.chat === true ? activeToken : null);
+      setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -406,6 +408,7 @@ export default function App() {
       const data = await fetchUserData(res.access_token);
       if (getStoredToken() !== res.access_token) return;
       setChatAccessToken(data.capabilities?.chat === true ? res.access_token : null);
+      setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -768,6 +771,28 @@ export default function App() {
   };
 
   const canChat = hasChatCapability(user, token, chatAccessToken);
+  const consentKey = chatConsentKey(user?.username || '');
+  const chatConsent = Boolean(canChat && chatConsentReceipt && localStorage.getItem(consentKey) === chatConsentReceipt);
+
+  const handleChatConsent = async (accepted) => {
+    try {
+      const result = await updateChatConsent(token, accepted);
+      if (getStoredToken() !== token) return;
+      if (accepted) {
+        localStorage.setItem(consentKey, result.receipt);
+        setChatConsentReceipt(result.receipt);
+      } else {
+        localStorage.removeItem(consentKey);
+        setChatConsentReceipt(null);
+        chatEpochRef.current += 1;
+        setChatMessages([]);
+        setChatTyping(false);
+        setChatFailure(null);
+      }
+    } catch (error) {
+      showToast(error.message || 'Could not update your AI consent. Please try again.', 'warning');
+    }
+  };
 
   const handleSendChatMessage = async (trimmedText) => {
     if (chatSendingRef.current || (canChat && !chatConsent)) return;
@@ -796,7 +821,7 @@ export default function App() {
         const conversation = chatMessages.slice(-6).map(({ role, content }) => ({
           role, content: redactChatText(content).slice(0, 600),
         }));
-        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation);
+        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation, chatConsentReceipt);
         reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed };
       } else {
         reply = await sendChatMessage(trimmedText, baseHistory);
@@ -808,9 +833,10 @@ export default function App() {
       if (error.status === 401) {
         handleLogout();
       } else if (error.status === 403) {
-        setChatAccessToken(null);
+        setChatConsentReceipt(null);
+        localStorage.removeItem(consentKey);
         setChatMessages([]);
-        refreshFromBackend();
+        await refreshFromBackend();
       } else {
         setChatMessages(chatMessages);
         const message = error.status && error.status !== 503
@@ -1158,10 +1184,7 @@ export default function App() {
               canChat={canChat}
               chatConsent={chatConsent}
               chatFailure={chatFailure}
-              onChatConsent={() => {
-                localStorage.setItem(CHAT_CONSENT_KEY, 'yes');
-                setChatConsent(true);
-              }}
+              onChatConsent={handleChatConsent}
               messages={chatMessages}
               isTyping={chatTyping}
               onSendMessage={handleSendChatMessage}

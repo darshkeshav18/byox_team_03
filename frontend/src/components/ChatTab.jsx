@@ -16,6 +16,7 @@ export default function ChatTab({
   messages, isTyping, onSendMessage, onSignInClick,
 }) {
   const [draft, setDraft] = useState('');
+  const [adult, setAdult] = useState(false);
   const [hitLimitNote, setHitLimitNote] = useState(false);
   const [micNoteVisible, setMicNoteVisible] = useState(false);
 
@@ -62,8 +63,9 @@ export default function ChatTab({
         <div className="chat-guest-wrapper">
           <div className="card chat-guest-card">
             <h3>Enable the assistant on this device</h3>
-            <p>The demo uses your question and MoneyWise data to answer. Avoid entering account numbers or bank messages.</p>
-            <button type="button" className="btn btn-primary" onClick={onChatConsent}>Enable assistant</button>
+            <p>Google processes your question and may receive a few redacted excerpts from your own ledger. Google keeps a copy for a limited period under its standard retention terms.</p>
+            <label><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} /> I am 18 or older</label>
+            <button type="button" className="btn btn-primary" disabled={!adult} onClick={() => onChatConsent(true)}>Agree and enable assistant</button>
           </div>
         </div>
       </div>
@@ -185,6 +187,7 @@ export default function ChatTab({
         )}
 
         <div className="chat-composer-dock">
+          {canChat && <button type="button" className="btn btn-outline" onClick={() => { setAdult(false); onChatConsent(false); }}>Withdraw AI consent</button>}
           {canChat && chatFailure && (
             <div role="status" className="chat-composer-meta">
               <span>{chatFailure.error}</span>

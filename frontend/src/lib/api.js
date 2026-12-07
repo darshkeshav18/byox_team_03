@@ -75,12 +75,19 @@ export function fetchUserData(token) {
   return requestJson('/api/user/data', { method: 'GET' }, token);
 }
 
-export function requestChat(token, message, conversation) {
+export function requestChat(token, message, conversation, consentReceipt) {
   return requestJson('/api/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, conversation }),
+    body: JSON.stringify({ message, conversation, consentReceipt }),
     signal: AbortSignal.timeout(10_000),
   }, token);
+}
+
+export function updateChatConsent(token, accepted) {
+  return requestJson('/api/chat/consent', accepted ? {
+    method: 'PUT',
+    body: JSON.stringify({ adult: true, accepted: true }),
+  } : { method: 'DELETE' }, token);
 }
 
 export function syncUserData(token, payload) {

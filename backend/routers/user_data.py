@@ -10,6 +10,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from backend.database import get_db
 from backend.models import (
     BudgetThresholdWarning,
+    ChatConsent,
     SavingsGoal,
     Subscription,
     Transaction,
@@ -164,8 +165,10 @@ def get_user_data(
         warnedThresholds=_reassemble_warned_thresholds(warnings),
     )
 
+    chat_enabled = can_use_chat(current_user)
+    consent = db.get(ChatConsent, current_user.id) if chat_enabled else None
     return UserDataResponse(
-        capabilities=UserCapabilities(chat=can_use_chat(current_user)),
+        capabilities=UserCapabilities(chat=chat_enabled, chatConsentReceipt=consent.receipt if consent else None),
         profile=profile_out,
         expenses=[serialize_transaction(t) for t in txns],
         investments=build_investment_holdings(txns),

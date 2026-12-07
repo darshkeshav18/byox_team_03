@@ -23,7 +23,9 @@ export const SUGGESTION_CHIPS = [
 
 export const VOICE_COMING_SOON_NOTE = 'Voice input is coming soon.';
 
-export const CHAT_CONSENT_KEY = 'mw_chat_demo_consent_v1';
+export function chatConsentKey(username) {
+  return `mw_chat_consent_v2:${username.toLowerCase()}`;
+}
 
 export function hasChatCapability(user, token, authorizedToken) {
   return Boolean(user?.loggedIn && !user.isGuest && token && token === authorizedToken);
@@ -36,7 +38,7 @@ export function redactChatText(text) {
   return text
     .replace(/(?:account|a\/c|acct|balance|avl bal)\s*[:#]?\s*(?:INR|₹|Rs\.?|[x*]+)?\s*[\d,. -]{3,}/gi, '[private detail] ')
     .replace(/(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)/g, '[private number]')
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[private address]');
+    .replace(/[\w.+-]+@[\w.-]+/g, '[private address]');
 }
 
 /**

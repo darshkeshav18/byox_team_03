@@ -6,13 +6,17 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from backend.database import Settings
-from backend.models import ChatUsage
+from backend.models import ChatConsent, ChatUsage
 from backend.security import ApiError
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
+BUSY_MESSAGE = "The assistant is busy. Please try again later."
 
 
-def reserve_slot(db: Session, user_id: int, settings: Settings) -> int:
+def reserve_slot(
+    db: Session, user_id: int, settings: Settings, *,
+    cost: int = 0, kind: str = "chat", receipt: str | None = None,
+) -> int:
     # Release the read transaction from authentication before taking the write lock.
     db.rollback()
     if db.get_bind().dialect.name == "sqlite":
@@ -23,25 +27,40 @@ def reserve_slot(db: Session, user_id: int, settings: Settings) -> int:
 
     now = datetime.now(timezone.utc)
     midnight = datetime.combine(now.astimezone(IST).date(), time.min, IST)
-    today = select(func.count()).select_from(ChatUsage).where(
+    month = midnight.replace(day=1)
+    if receipt is not None:
+        consent = db.get(ChatConsent, user_id)
+        if consent is None or consent.receipt != receipt:
+            db.rollback()
+            raise ApiError(403, "Confirm your consent before using the AI Assistant")
+    elif kind == "embedding":
+        db.rollback()
+        raise ApiError(403, "Consent is required for embeddings")
+
+    count_chat = select(func.count()).select_from(ChatUsage).where(ChatUsage.kind == "chat")
+    today = count_chat.where(
         ChatUsage.created_at >= midnight.astimezone(timezone.utc),
     )
     user = ChatUsage.user_id == user_id
-    recent = select(func.count()).select_from(ChatUsage).where(
+    recent = count_chat.where(
         user, ChatUsage.created_at > now - timedelta(minutes=1),
     )
-    limit_message = None
-    if db.scalar(recent) >= settings.chat_minute_user_limit:
-        limit_message = "Please wait a minute before sending another message"
-    elif db.scalar(today.where(user)) >= settings.chat_daily_user_limit:
-        limit_message = "Daily chat limit reached. Try again tomorrow"
-    elif db.scalar(today) >= settings.chat_daily_global_limit:
-        limit_message = "Today's demo chat limit has been reached. Try again tomorrow"
-    if limit_message:
+    rate_limited = kind == "chat" and (
+        db.scalar(recent) >= settings.chat_minute_user_limit
+        or db.scalar(today.where(user)) >= settings.chat_daily_user_limit
+        or db.scalar(today) >= settings.chat_daily_global_limit
+    )
+    spent = select(func.coalesce(func.sum(ChatUsage.cost_microusd), 0))
+    daily_cap = settings.chat_daily_cost_microusd if kind == "chat" else settings.embedding_daily_cost_microusd
+    cost_limited = cost > 0 and (
+        db.scalar(spent.where(ChatUsage.kind == kind, ChatUsage.created_at >= midnight.astimezone(timezone.utc))) + cost > daily_cap
+        or db.scalar(spent.where(ChatUsage.created_at >= month.astimezone(timezone.utc))) + cost > settings.ai_monthly_cost_microusd
+    )
+    if rate_limited or cost_limited:
         db.rollback()
-        raise ApiError(429, limit_message)
+        raise ApiError(429, BUSY_MESSAGE)
 
-    usage = ChatUsage(user_id=user_id, created_at=now, status="reserved")
+    usage = ChatUsage(user_id=user_id, created_at=now, status="reserved", kind=kind, cost_microusd=cost)
     db.add(usage)
     db.flush()
     usage_id = usage.id

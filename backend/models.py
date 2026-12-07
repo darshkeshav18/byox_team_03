@@ -24,6 +24,14 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class ChatConsent(Base):
+    __tablename__ = "chat_consents"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    receipt: Mapped[str] = mapped_column(String(32), default=lambda: uuid4().hex)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class ChatUsage(Base):
     __tablename__ = "chat_usage"
 
@@ -31,6 +39,8 @@ class ChatUsage(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16), default="chat")
+    cost_microusd: Mapped[int] = mapped_column(Integer, default=0)
     tools_used: Mapped[str] = mapped_column(Text, default="")
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)

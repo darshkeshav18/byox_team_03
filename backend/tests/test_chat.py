@@ -3,7 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
-from backend.database import Settings
+from backend.database import Settings, get_settings
 from backend.models import ChatUsage, User
 from backend.security import ApiError, create_access_token
 from backend.services.chat.llm.base import LLMResponse
@@ -24,14 +24,13 @@ def register(client, username):
 
 def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "fake")
-    from backend.database import get_settings
     get_settings.cache_clear()
     try:
         client, sessions = client_and_db
         message = {"message": "How much did I spend?"}
         assert client.post("/api/chat", json=message).status_code == 401
         headers = register(client, "chat_admin")
-        assert client.get("/api/user/data", headers=headers).json()["capabilities"] == {"chat": False}
+        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is False
         assert client.post("/api/chat", headers=headers, json=message).status_code == 403
 
         with sessions() as db:
@@ -42,11 +41,15 @@ def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
                 subject=user.username_lower, public_id=user.public_id, expires_delta=timedelta(minutes=-1),
             )
 
-        assert client.get("/api/user/data", headers=headers).json()["capabilities"] == {"chat": True}
+        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is True
+        assert client.post("/api/chat", headers=headers, json=message).status_code == 403
+        grant = client.put("/api/chat/consent", headers=headers, json={"adult": True, "accepted": True})
+        assert grant.status_code == 200
+        message["consentReceipt"] = grant.json()["receipt"]
         response = client.post("/api/chat", headers=headers, json=message)
         assert response.status_code == 200
         assert "No transactions yet" in response.json()["reply"]
-        assert client.post("/api/chat", headers=headers, json={"message": "a" * 5000}).status_code == 400
+        assert client.post("/api/chat", headers=headers, json={**message, "message": "a" * 5000}).status_code == 400
         assert client.post("/api/chat", headers={"Authorization": f"Bearer {expired}"}, json=message).status_code == 401
 
         with sessions() as db:
@@ -54,7 +57,7 @@ def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
             db.commit()
 
         assert client.post("/api/chat", headers=headers, json=message).status_code == 403
-        assert client.get("/api/user/data", headers=headers).json()["capabilities"] == {"chat": False}
+        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is False
         with sessions() as db:
             assert db.query(ChatUsage).count() == 1
     finally:

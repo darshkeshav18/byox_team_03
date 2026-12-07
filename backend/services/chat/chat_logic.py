@@ -185,4 +185,4 @@ def redact(text):
         return "[private bank message]"
     text = re.sub(r"(?i)(?:account|a/c|acct|balance|avl bal)\s*[:#]?\s*(?:INR|₹|Rs\.?|[x*]+)?\s*[\d,. -]{3,}", "[private detail] ", text)
     text = re.sub(r"(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)", "[private number]", text)
-    return re.sub(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", "[private address]", text)
+    return re.sub(r"[\w.+-]+@[\w.-]+", "[private address]", text)
