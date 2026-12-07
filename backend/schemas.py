@@ -68,6 +68,8 @@ class ExpenseSchema(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str | None = None
+    ledgerId: str | None = None
+    rowVersion: int | None = None
     amount: float = Field(gt=0)
     bucket: str
     category: str
@@ -120,6 +122,26 @@ class GoalSchema(BaseModel):
     createdAt: str
 
 
+class LedgerRowRef(BaseModel):
+    ledgerId: str = Field(min_length=32, max_length=32)
+    rowVersion: int = Field(ge=1)
+
+
+class LedgerCreate(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    expense: ExpenseSchema
+
+
+class LedgerEdit(LedgerRowRef):
+    expense: ExpenseSchema
+
+
+class LedgerChanges(BaseModel):
+    creates: list[LedgerCreate] = Field(default_factory=list)
+    edits: list[LedgerEdit] = Field(default_factory=list)
+    deletes: list[LedgerRowRef] = Field(default_factory=list)
+
+
 class UserDataPayload(BaseModel):
     """Full user state contract preserved for /api/user/data."""
 
@@ -136,6 +158,11 @@ class UserDataSyncResponse(BaseModel):
 
     success: bool = True
     message: str = "Finance data synced successfully"
+    expenses: list[ExpenseSchema] | None = None
+
+
+class UserDataWrite(UserDataPayload):
+    ledgerChanges: LedgerChanges | None = None
 
 
 class RegisterRequest(BaseModel):

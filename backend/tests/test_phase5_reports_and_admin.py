@@ -10,6 +10,7 @@ from pypdf import PdfReader
 from sqlalchemy.orm import sessionmaker
 
 from backend import models
+from backend.tests.ledger_fixtures import seed_user_data
 from backend.cli import set_admin_status, sync_admin_usernames
 from backend.database import create_db_engine, get_db, init_db
 from backend.main import app
@@ -59,7 +60,7 @@ def test_admin_analytics_rbac_demotion_and_non_admin_aggregation(client_and_sess
     tok_u2 = _register(client, "reg_user2")
     tok_admin = _register(client, "chief_admin")
 
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Salaried", "income": 60000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},
@@ -70,7 +71,7 @@ def test_admin_analytics_rbac_demotion_and_non_admin_aggregation(client_and_sess
         },
         headers={"Authorization": f"Bearer {tok_u1}"},
     )
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Student", "income": 20000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},
@@ -81,7 +82,7 @@ def test_admin_analytics_rbac_demotion_and_non_admin_aggregation(client_and_sess
         headers={"Authorization": f"Bearer {tok_u2}"},
     )
     # Give admin a huge income/expense that MUST be excluded from averages & distributions
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Business Owner", "income": 9000000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},
@@ -183,7 +184,7 @@ def test_pdf_and_pptx_content_effective_income_and_user_isolation(client_and_ses
     tok_b = _register(client, "report_bob")
 
     # Alice: base 80k + 10k credit = 90k effective_income; Needs 42k, Wants 24k, Savings 16k
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Salaried", "income": 80000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},
@@ -197,7 +198,7 @@ def test_pdf_and_pptx_content_effective_income_and_user_isolation(client_and_ses
         headers={"Authorization": f"Bearer {tok_a}"},
     )
     # Bob has separate data (must never leak even if ?username=report_alice is passed)
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Student", "income": 15000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},
@@ -276,7 +277,7 @@ def test_reports_robustness_zero_many_long_names_and_large_indian_numbers(client
         }
         for i in range(50)
     ]
-    client.post(
+    seed_user_data(client,
         "/api/user/data",
         json={
             "profile": {"profession": "Business Owner", "income": 1500000, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}},

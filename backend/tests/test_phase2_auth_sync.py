@@ -10,6 +10,7 @@ from backend import models
 from backend.database import create_db_engine, get_db, init_db
 from backend.main import app
 from backend.security import create_access_token
+from backend.tests.ledger_fixtures import ledger_creates, seed_user_data
 
 
 @pytest.fixture()
@@ -218,9 +219,10 @@ def test_user_data_round_trip_and_investments_reassembly(client_and_db):
         },
     }
 
-    post_res = client.post("/api/user/data", json=payload, headers=headers)
+    post_res = seed_user_data(client, "/api/user/data", json=payload, headers=headers)
     assert post_res.status_code == 200
-    assert post_res.json() == {"success": True, "message": "Finance data synced successfully"}
+    assert post_res.json()["success"] is True
+    assert post_res.json()["message"] == "Finance data synced successfully"
 
     get_res = client.get("/api/user/data", headers=headers)
     assert get_res.status_code == 200
@@ -244,8 +246,8 @@ def test_user_data_round_trip_and_investments_reassembly(client_and_db):
         }
     ]
 
-    # Round-tripping GET payload back to POST must not duplicate investment rows
-    roundtrip = client.post("/api/user/data", json=fetched, headers=headers)
+    # Replaying the original create keys must not duplicate investment rows.
+    roundtrip = client.post("/api/user/data", json={"ledgerChanges": ledger_creates(payload["expenses"])}, headers=headers)
     assert roundtrip.status_code == 200
     fetched_again = client.get("/api/user/data", headers=headers).json()
     assert len(fetched_again["expenses"]) == 3

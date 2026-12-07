@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from backend.tests.ledger_fixtures import seed_user_data
 from backend.database import create_db_engine, get_db, init_db
 from backend.main import app
 from backend.services.budget_503020 import (
@@ -141,7 +142,7 @@ def test_meta_constants_and_unknown_asset_type_rejected(client: TestClient):
     assert meta.json()["assetTypes"] == INVESTMENT_ASSET_TYPES
 
     headers = _auth_headers(client, "asset_tester")
-    bad_res = client.post(
+    bad_res = seed_user_data(client,
         "/api/user/data",
         json={
             "expenses": [
@@ -161,7 +162,7 @@ def test_meta_constants_and_unknown_asset_type_rejected(client: TestClient):
     assert bad_res.status_code == 422
 
     # Valid new canonical types (e.g. PPF / EPF, Real Estate, Fixed Deposits) succeed
-    ok_res = client.post(
+    ok_res = seed_user_data(client,
         "/api/user/data",
         json={
             "expenses": [
@@ -186,7 +187,7 @@ def test_budgets_router_endpoints(client: TestClient):
     headers = _auth_headers(client, "budget_user")
     case = SHARED_FIXTURES["unified_income_sample_case"]
 
-    sync_res = client.post(
+    sync_res = seed_user_data(client,
         "/api/user/data",
         json={"profile": case["profile"], "expenses": case["expenses"]},
         headers=headers,
