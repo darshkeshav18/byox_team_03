@@ -28,6 +28,8 @@ def test_shared_categorizer_fixtures(case):
     assert (suggestion.bucket, suggestion.category) == (expected["bucket"], expected["category"])
     assert suggestion.source == "rule"
     assert 0 < suggestion.confidence <= 1
+    if "confidence" in case:
+        assert suggestion.confidence == case["confidence"]
     assert suggestion.reason
 
 
@@ -51,3 +53,6 @@ def test_normalize_merchant():
     assert normalize_merchant("Paid to shop@home today") == "paid to shop home today"
     assert normalize_merchant(None) == ""
     assert normalize_merchant("***") == ""
+    assert normalize_merchant("Zepto Marketplace Pvt. Ltd.") == "zepto marketplace"
+    assert normalize_merchant("www.bigbasket.com") == "bigbasket"
+    assert normalize_merchant("Private Limited") == "private limited", "never clean a name down to nothing"

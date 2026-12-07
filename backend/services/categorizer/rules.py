@@ -4,6 +4,11 @@ A rule is a keyword (one or more words) mapped to a bucket and category from
 CATEGORIES_MAPPING. A keyword matches only on whole words, so "ola" does not
 match "cola". When several keywords match, the longest one wins, so
 "swiggy instamart" (Groceries) beats "swiggy" (Food Delivery).
+
+Banks often send names run together ("BLINKITCOMMERCE"). For brand keywords of
+at least 5 letters, a name that starts with the keyword also matches, at a
+lower confidence. Generic words such as "hospital" never match this way, so
+"hospitality" is not treated as Medical.
 """
 
 from dataclasses import dataclass
@@ -13,6 +18,8 @@ from backend.services.constants import CATEGORIES_MAPPING
 
 BRAND_CONFIDENCE = 0.9
 GENERIC_CONFIDENCE = 0.6
+RUN_TOGETHER_CONFIDENCE = 0.75
+MIN_RUN_TOGETHER_KEYWORD_LENGTH = 5
 
 
 @dataclass(frozen=True)
@@ -84,7 +91,9 @@ _RULE_GROUPS: list[tuple[str, str, float, tuple[str, ...]]] = [
         BRAND_CONFIDENCE,
         (
             "uber",
+            "uberindia",
             "ola",
+            "olacabs",
             "rapido",
             "namma yatri",
             "irctc",
@@ -133,11 +142,20 @@ RULES: list[tuple[str, str, str, float]] = sorted(
 )
 
 
-def _matches(keyword: str, merchant_key: str) -> bool:
-    """Whole-word match, or an exact match once spaces are ignored ("big basket" == "bigbasket")."""
-    if f" {keyword} " in f" {merchant_key} ":
-        return True
-    return keyword.replace(" ", "") == merchant_key.replace(" ", "")
+def _match_kind(keyword: str, merchant_key: str, is_brand: bool) -> str | None:
+    """Return "word" for a whole-word match, "run_together" for a name starting with the keyword, else None."""
+    compact_keyword = keyword.replace(" ", "")
+    compact_merchant = merchant_key.replace(" ", "")
+    # Whole words, or the same text once spaces are ignored ("big basket" == "bigbasket").
+    if f" {keyword} " in f" {merchant_key} " or compact_keyword == compact_merchant:
+        return "word"
+    if not is_brand or len(compact_keyword) < MIN_RUN_TOGETHER_KEYWORD_LENGTH:
+        return None
+    if compact_merchant.startswith(compact_keyword):
+        return "run_together"
+    if any(word.startswith(compact_keyword) for word in merchant_key.split()):
+        return "run_together"
+    return None
 
 
 def categorize_by_rules(
@@ -158,10 +176,18 @@ def categorize_by_rules(
         return None
 
     for keyword, bucket, category, confidence in RULES:
-        if not _matches(keyword, merchant_key):
+        kind = _match_kind(keyword, merchant_key, is_brand=confidence >= BRAND_CONFIDENCE)
+        if kind is None:
             continue
         if user_bucket in CATEGORIES_MAPPING and user_bucket != bucket:
             return None
+        if kind == "run_together":
+            return Suggestion(
+                bucket=bucket,
+                category=category,
+                confidence=RUN_TOGETHER_CONFIDENCE,
+                reason=f"Name starts with known merchant: {keyword}",
+            )
         return Suggestion(
             bucket=bucket,
             category=category,
