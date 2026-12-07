@@ -126,10 +126,12 @@ Still open (do not assume answers):
     exactly "Other Needs / Other Wants / Other Savings", keyed by `ledger_id`, merchant text from the
     row's `note`. For an "Other ..." row the suggestion stays inside that bucket. The two
     approved lines are in `main.py`. Tests: `backend/tests/test_categorization_suggestions.py`.
-  - 1A-3 NEXT: "Suggested: <category>" badge in `ExpensesTab.jsx` with Confirm (one tap, through her save
-    path via the approved `App.jsx` handler) and Change (opens the existing edit window).
-    API call in new `frontend/src/lib/categorizationApi.js`. Signed-in users only.
-  - 1A-4: `StatementUploadModal.jsx` shows an honest "coming soon" message, no file picker, and does
+  - 1A-3 DONE: "Suggested: <category>" badge in `ExpensesTab.jsx` with Confirm (one tap, through her save
+    path via the approved `handleApplySuggestedCategory` in `App.jsx`) and Change (opens the existing
+    edit window). API call and helpers in new `frontend/src/lib/categorizationApi.js`; styles appended
+    to `style.css`. Signed-in users only. Tests: `frontend/src/lib/__tests__/categorizationApi.test.js`.
+    Checked by hand in a local run with a synthetic account.
+  - 1A-4 NEXT (needs the owner's OK to start): `StatementUploadModal.jsx` shows an honest "coming soon" message, no file picker, and does
     not mark the bank as linked.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
