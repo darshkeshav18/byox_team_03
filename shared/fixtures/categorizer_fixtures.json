@@ -1,0 +1,25 @@
+{
+  "description": "Synthetic cases for backend/services/categorizer rules. Merchant texts are invented; no real SMS or user data.",
+  "cases": [
+    { "id": "food_delivery_plain", "merchant_text": "Swiggy", "expected": { "bucket": "Wants", "category": "Food Delivery" } },
+    { "id": "food_delivery_upi_id", "merchant_text": "zomato.payu@hdfcbank", "expected": { "bucket": "Wants", "category": "Food Delivery" } },
+    { "id": "longest_keyword_wins", "merchant_text": "SWIGGY INSTAMART", "expected": { "bucket": "Needs", "category": "Groceries" } },
+    { "id": "spaces_ignored_exact", "merchant_text": "Big Basket", "expected": { "bucket": "Needs", "category": "Groceries" } },
+    { "id": "ott_over_shopping", "merchant_text": "Amazon Prime", "expected": { "bucket": "Wants", "category": "OTT Subscriptions" } },
+    { "id": "shopping_with_suffix", "merchant_text": "AMAZON PAY INDIA", "expected": { "bucket": "Wants", "category": "Shopping" } },
+    { "id": "ott_punctuation", "merchant_text": "NETFLIX.COM", "expected": { "bucket": "Wants", "category": "OTT Subscriptions" } },
+    { "id": "transport_brand", "merchant_text": "Uber India Systems", "expected": { "bucket": "Needs", "category": "Transport" } },
+    { "id": "utilities_brand", "merchant_text": "BESCOM Bill Payment", "expected": { "bucket": "Needs", "category": "Utilities" } },
+    { "id": "medical_digits_kept", "merchant_text": "Tata 1mg", "expected": { "bucket": "Needs", "category": "Medical" } },
+    { "id": "medical_generic_word", "merchant_text": "Sunrise Pharmacy", "expected": { "bucket": "Needs", "category": "Medical" } },
+    { "id": "entertainment", "merchant_text": "BookMyShow", "expected": { "bucket": "Wants", "category": "Entertainment" } },
+    { "id": "stocks", "merchant_text": "Zerodha Broking", "expected": { "bucket": "Savings", "category": "Stocks" } },
+    { "id": "user_bucket_same_keeps_category", "merchant_text": "Flipkart", "user_bucket": "Wants", "expected": { "bucket": "Wants", "category": "Shopping" } },
+    { "id": "user_bucket_conflict_no_guess", "merchant_text": "Flipkart", "user_bucket": "Needs", "expected": null },
+    { "id": "whole_word_only", "merchant_text": "Cola Corner", "expected": null },
+    { "id": "person_name_no_guess", "merchant_text": "Alex Store", "expected": null },
+    { "id": "upi_person_no_guess", "merchant_text": "demo.user@okbank", "expected": null },
+    { "id": "credit_never_categorized", "merchant_text": "Swiggy", "txn_type": "credit", "expected": null },
+    { "id": "empty_text", "merchant_text": "", "expected": null }
+  ]
+}
