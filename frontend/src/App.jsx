@@ -543,6 +543,12 @@ export default function App() {
     showToast('Transaction removed', 'warning');
   };
 
+  const handleApplySuggestedCategory = async (id, bucket, category) => {
+    const nextExpenses = expenses.map((x) => (x.id === id ? { ...x, bucket, category } : x));
+    if (!await commitFinanceData({ nextExpenses })) return;
+    showToast(`Categorized as ${category}`, 'success');
+  };
+
   const handleSaveSubscription = async (payload) => {
     const currentMonthYear = new Date().toISOString().substring(0, 7);
     const paddedDay = String(payload.billingDate).padStart(2, '0');
@@ -1031,6 +1037,7 @@ export default function App() {
               expenses={expenses}
               onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
               onDeleteExpense={handleDeleteExpense}
+              onApplySuggestedCategory={handleApplySuggestedCategory}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
             />

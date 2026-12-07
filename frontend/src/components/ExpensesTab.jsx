@@ -1,19 +1,52 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
+import { getStoredToken } from '../lib/api.js';
+import { fetchCategorySuggestions, suggestionForRow, suggestionRequestKey } from '../lib/categorizationApi.js';
 import TourTooltip from './TourTooltip.jsx';
 
 export default function ExpensesTab({
   expenses,
   onOpenExpenseModal,
   onDeleteExpense,
+  onApplySuggestedCategory,
   activeTourStep,
   onDismissTourStep,
 }) {
   const [filterType, setFilterType] = useState('all');
   const [filterBucket, setFilterBucket] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [suggestions, setSuggestions] = useState({});
+  const [confirmingId, setConfirmingId] = useState(null);
+
+  // Ask the server for rule-based suggestions whenever the rows that lack a category change.
+  // Guests have no token, so Guest Mode makes no request.
+  const suggestionKey = useMemo(() => suggestionRequestKey(expenses), [expenses]);
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!suggestionKey || !token) {
+      setSuggestions({});
+      return undefined;
+    }
+    let cancelled = false;
+    fetchCategorySuggestions(token).then((found) => {
+      if (!cancelled) setSuggestions(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [suggestionKey]);
+
+  const handleConfirmSuggestion = async (exp, suggestion) => {
+    if (!onApplySuggestedCategory || confirmingId) return;
+    setConfirmingId(exp.id);
+    try {
+      await onApplySuggestedCategory(exp.id, suggestion.bucket, suggestion.category);
+    } finally {
+      setConfirmingId(null);
+    }
+  };
 
   const categoryOptions = useMemo(() => {
     if (filterBucket === 'all') {
@@ -152,6 +185,7 @@ export default function ExpensesTab({
                   const amtSign = isCredit ? '+' : '-';
                   const amtColor = isCredit ? 'var(--color-needs)' : 'var(--text-primary)';
                   const bucketLabel = isCredit ? 'Income' : exp.bucket;
+                  const suggestion = suggestionForRow(exp, suggestions);
 
                   return (
                     <tr key={exp.id || `${exp.date}-${exp.amount}-${exp.note}`}>
@@ -174,6 +208,29 @@ export default function ExpensesTab({
                           >
                             <TrendingUp style={{ width: '10px' }} />
                           </span>
+                        )}
+                        {suggestion && (
+                          <div className="suggested-category" title={suggestion.reason}>
+                            <span className="suggested-category-label">Suggested: {suggestion.category}</span>
+                            {onApplySuggestedCategory && (
+                              <button
+                                type="button"
+                                className="suggested-category-btn suggested-category-confirm"
+                                disabled={confirmingId !== null}
+                                onClick={() => handleConfirmSuggestion(exp, suggestion)}
+                              >
+                                {confirmingId === exp.id ? 'Saving…' : 'Confirm'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="suggested-category-btn"
+                              disabled={confirmingId !== null}
+                              onClick={() => onOpenExpenseModal(exp)}
+                            >
+                              Change
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td
