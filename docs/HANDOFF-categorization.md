@@ -72,6 +72,8 @@ Never edit their file. Do not create any other agent-context file.
   A payment captured moments before a stale browser save can still disappear until the bug is fixed.
 - 2026-12-07: approved and built as stand-alone code (not called by the app): reference extractor,
   statement-to-ledger matcher, redaction function.
+- 2026-12-07: approved and built as stand-alone code: CSV statement parser (built-in `csv` only,
+  no new package) and clean-up of run-together merchant names. The matcher was not changed.
 
 Still open (do not assume answers):
 1. (answered above)
@@ -88,6 +90,8 @@ Still open (do not assume answers):
 12. Retention of statement data and raw SMS; contents of each export.
 13. Which parts of B are available before Pro exists?
 14. AI provider and spending cap.
+15. Should a date difference of 1-2 days with the same amount count as Verified (keeping both dates) instead of 'different'/Corrected?
+16. Excel statements need a new package (`openpyxl`) in shared config files: when, and who tells Samhita?
 
 ## 5. Current state
 
@@ -103,8 +107,12 @@ Still open (do not assume answers):
     `backend/services/statements/matcher.py` (one-to-one matching, amounts in paise),
     `backend/services/categorizer/redact.py` (redaction before any AI call),
     with `backend/tests/test_statement_reference.py`, `test_statement_matcher.py`, `test_redaction.py`.
-- Not started, can be done without the merge: CSV statement parser (pure), better clean-up of
-  run-together merchant names. Excel parsing needs a new package in shared config files: ask first.
+  - `backend/services/statements/parser.py`: CSV statement parser (`parse_statement_csv`), tested on
+    two invented layouts in `shared/fixtures/statements/` (`backend/tests/test_statement_parser.py`).
+    Assumptions in `docs/DECISIONS.md` section 20.
+  - Rules now also match run-together merchant names and drop company filler words.
+- Not started, can be done without the merge: nothing further is approved. Ideas: an evaluation
+  script for rule accuracy on a labelled synthetic set; real anonymized bank layouts for the parser.
 - Next (Phase 1, each needs the answer shown):
   - New side table for B data + migration `0003_...` (approved; WAITING for `chatbot-backend` to merge into `main` first).
   - Call the rules from `routers/ingest.py`; add the fields to `schemas.py` and `serialize_transaction` (answers 1, 2, 4).
