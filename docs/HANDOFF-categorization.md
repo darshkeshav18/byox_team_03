@@ -133,9 +133,9 @@ Still open (do not assume answers):
     Checked by hand in a local run with a synthetic account.
   - 1A-4 DONE: `StatementUploadModal.jsx` shows "Statement import is coming soon. Nothing has been
     imported." with a Close button. No file picker, no fake success message, and it never calls
-    `onParsed`, so the bank is not marked as linked. `OnboardingScreen.jsx` was not changed; its
-    card still reads "Import monthly statement files in PDF or CSV format" (ask the owner before
-    rewording it).
+    `onParsed`, so the bank is not marked as linked. The card that opens it in `OnboardingScreen.jsx` was
+    reworded (owner approved) to "Statement import is coming soon. Nothing can be imported yet."
+    with a "Coming soon" badge; only those two lines of text changed.
   - Phase 1A is complete. Nothing else may start until the owner approves it.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
