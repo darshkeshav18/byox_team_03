@@ -1,7 +1,7 @@
 # MoneyWise categorization handoff (Workstream B)
 
 Read this file fully at the start of every session. Also read the chatbot
-workstream's handoff (currently `docs/HANDOFF.md` on branch `chatbot-backend`).
+workstream's handoff (`docs/HANDOFF-chatbot.md` on branch `chatbot-backend`).
 Never edit their file. Do not create any other agent-context file.
 
 ## 1. Context
@@ -70,6 +70,8 @@ Never edit their file. Do not create any other agent-context file.
   `transactions`, because every browser save recreates those rows. Keep it in a separate table
   keyed by `user_id` + the transaction's `external_id`, which survives a browser save.
   A payment captured moments before a stale browser save can still disappear until the bug is fixed.
+- 2026-12-07: approved and built as stand-alone code (not called by the app): reference extractor,
+  statement-to-ledger matcher, redaction function.
 
 Still open (do not assume answers):
 1. (answered above)
@@ -96,13 +98,24 @@ Still open (do not assume answers):
   - Rules categorizer as pure functions, not yet called by any route:
     `backend/services/categorizer/` (`merchant.py`, `rules.py`),
     `shared/fixtures/categorizer_fixtures.json`, `backend/tests/test_categorizer_rules.py`.
+  - Also pure and not yet called by any route (assumptions in `docs/DECISIONS.md` section 19):
+    `backend/services/statements/reference.py` (reference-number extraction),
+    `backend/services/statements/matcher.py` (one-to-one matching, amounts in paise),
+    `backend/services/categorizer/redact.py` (redaction before any AI call),
+    with `backend/tests/test_statement_reference.py`, `test_statement_matcher.py`, `test_redaction.py`.
+- Not started, can be done without the merge: CSV statement parser (pure), better clean-up of
+  run-together merchant names. Excel parsing needs a new package in shared config files: ask first.
 - Next (Phase 1, each needs the answer shown):
   - New side table for B data + migration `0003_...` (approved; WAITING for `chatbot-backend` to merge into `main` first).
   - Call the rules from `routers/ingest.py`; add the fields to `schemas.py` and `serialize_transaction` (answers 1, 2, 4).
   - Confirm / change category endpoint in `routers/transactions.py`.
   - "Suggested" badge and one-tap confirm in `ExpensesTab.jsx`.
 - Latest Alembic revision: `0001_initial` on `main`; `0002_chat_usage` on
-  `chatbot-backend` (not merged). B has created no migration. B must not create `0002`.
+  `chatbot-backend` (not merged, checked 2026-12-07). B has created no migration. B must not create `0002`.
+- Chatbot side's plan (from their handoff, 2026-12-07): Stage 1 is the browser-save fix on a new
+  branch `ledger-save-fix` (no commits yet); Stage 2 (Gemini provider) waits until that fix is on
+  `main`. So the fix may reach `main` before `chatbot-backend`. Re-check the Alembic heads and the
+  agreed order with Toshimah before creating `0003`.
 - Test commands (from the repo root):
   - `python -m pytest -q`
   - `npm --prefix frontend test`
@@ -116,7 +129,8 @@ Still open (do not assume answers):
 - Workstream A (Samhita + Codex, chatbot) owns: `backend/routers/chat.py`,
   `backend/services/chat/**`, the `ChatUsage` model, migration `0002_chat_usage`,
   the `capabilities` field in `routers/user_data.py`, and the chat edits in
-  `App.jsx`, `ChatTab.jsx`, `chatClient.js`, `api.js`.
+  `App.jsx`, `ChatTab.jsx`, `chatClient.js`, `api.js`. Also theirs: the browser-save fix
+  (`sync_user_data`, branch `ledger-save-fix`).
 - B owns: `routers/ingest.py`, `bank_parsers`, categorizer and statement services,
   new B models, statement and export endpoints, the ledger and statement upload
   UI, and the Android popup and `ApiClient` changes.
