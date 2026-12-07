@@ -51,7 +51,7 @@ Never edit their file. Do not create any other agent-context file.
 
 | Problem | Where | Status |
 |---|---|---|
-| Every browser save deletes and recreates all of a user's transactions, wiping capture data and any new B columns | `sync_user_data`, `backend/routers/user_data.py` | OPEN, blocks the rest of Phase 1, owner undecided |
+| Every browser save deletes and recreates all of a user's transactions, wiping capture data and any new B columns | `sync_user_data`, `backend/routers/user_data.py` | OPEN. Owner: chatbot side (Samhita), to be fixed later, not a priority. B must not touch it and must design around it (see section 4) |
 | Capture date stored in UTC (00:00-05:29 IST lands on the previous day) | `routers/ingest.py`, `routers/transactions.py` | OPEN, fix proposed (IST, new rows only), not approved |
 | Statement picker is fake ("12 entries logged") | `frontend/src/components/StatementUploadModal.jsx` | OPEN |
 | 5-second rule can merge two real same-amount payments | `routers/ingest.py` | Known, inherited, unchanged |
@@ -65,9 +65,14 @@ Never edit their file. Do not create any other agent-context file.
 
 - 2026-12-07: only `docs/HANDOFF-categorization.md` is created as a coordination file.
 - 2026-12-07: this handoff and the Phase 1 plan (below) are approved.
+- 2026-12-07: the browser-save bug will be fixed later by Samhita's side; it is not a priority now.
+  Consequence for B (Claude's proposal, not yet approved): do not put B data in new columns on
+  `transactions`, because every browser save recreates those rows. Keep it in a separate table
+  keyed by `user_id` + the transaction's `external_id`, which survives a browser save.
+  A payment captured moments before a stale browser save can still disappear until the bug is fixed.
 
 Still open (do not assume answers):
-1. Who fixes the browser-save bug (B or the chatbot side), and may it be done before the rest of Phase 1?
+1. (answered above)
 2. Migration order: B's first migration must sit on top of `0002_chat_usage`, which is not on `main`.
 3. IST date fix for new rows only: approved or not?
 4. May the categorizer refine the category inside a bucket the user tapped on the popup?
@@ -92,7 +97,7 @@ Still open (do not assume answers):
     `backend/services/categorizer/` (`merchant.py`, `rules.py`),
     `shared/fixtures/categorizer_fixtures.json`, `backend/tests/test_categorizer_rules.py`.
 - Next (Phase 1, each needs the answer shown):
-  - New columns on `transactions` + migration `0003_...` (answers 1 and 2).
+  - New side table for B data + migration `0003_...` (needs answer 2 and approval of the side-table proposal).
   - Call the rules from `routers/ingest.py`; add the fields to `schemas.py` and `serialize_transaction` (answers 1, 2, 4).
   - Confirm / change category endpoint in `routers/transactions.py`.
   - "Suggested" badge and one-tap confirm in `ExpensesTab.jsx`.
