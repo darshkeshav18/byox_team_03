@@ -153,3 +153,9 @@ This log records every technical assumption or conservative choice made during t
 - **Link to transactions:** Workstream B data will reference a transaction by `ledger_id` (unique per user and permanent since `0002_ledger_save`), not by `external_id`, which some legacy rows share.
 - **Process:** category changes from the UI go through the existing versioned ledger save; B does not write around `row_version`. B's first migration waits for the chatbot migrations and follows them in the chain.
 - **Alternative Rejected:** Treating every one-day posting delay as a correction, which would flag most captured payments.
+
+### 22. Read-Only Category Suggestions Route (`GET /api/categorization/suggestions`)
+- **Decision:** Add `backend/routers/categorization.py` with one read-only route that works out rule-based suggestions on every call and saves nothing. Suggestions are keyed by `ledgerId`. The router is registered with two added lines in `backend/main.py`.
+- **Reason:** It lets the ledger show "Suggested" categories before Workstream B has its own table, with no migration and no write path outside the existing versioned ledger save.
+- **Assumptions:** Only debits that are not investment holdings are considered. A row is eligible when it is Uncategorized, or sits in exactly `Other Needs`, `Other Wants` or `Other Savings`; a custom category the user typed is left alone. When the row already has a Needs / Wants / Savings bucket, the suggestion stays inside that bucket and a rule pointing elsewhere gives no suggestion. The merchant text is the row's `note`, where the parsed payee is stored, so a user who edits the note changes the suggestion. Because nothing is stored, a suggestion the user ignores keeps appearing until the row has a real category.
+- **Alternative Rejected:** Writing the suggested category straight onto the transaction during this phase, which would bypass the user's confirmation and the row-version check.
