@@ -74,6 +74,9 @@ Never edit their file. Do not create any other agent-context file.
   statement-to-ledger matcher, redaction function.
 - 2026-12-07: approved and built as stand-alone code: CSV statement parser (built-in `csv` only,
   no new package) and clean-up of run-together merchant names. The matcher was not changed.
+- History of categorization rewritten on 2026-12-07 to remove AI co-author trailers (approved by
+  Toshimah, one-time exception). File content is unchanged; only commit hashes and messages changed.
+  The no-force-push rule applies again. Commits carry no co-author or AI attribution lines.
 
 Still open (do not assume answers):
 1. (answered above)
@@ -96,7 +99,8 @@ Still open (do not assume answers):
 ## 5. Current state
 
 - Branch: `categorization` (from `origin/main` at `3914e8d`).
-- Last commit: run `git log -1 --oneline` on the branch.
+- Last code/docs commit before this handoff update: `e74f694` (after the history rewrite; the old
+  hashes such as `0ca263b` no longer exist on GitHub). Run `git log -1 --oneline` for the branch tip.
 - Done:
   - Read-only review and Understanding Report.
   - Rules categorizer as pure functions, not yet called by any route:
