@@ -4,6 +4,8 @@ import secrets
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 
 from backend.database import get_db
 from backend.models import (
@@ -20,6 +22,7 @@ from backend.schemas import (
     ExpenseSchema,
     GoalSchema,
     InvestmentHoldingSchema,
+    LedgerChanges,
     NotificationPreferencesSchema,
     PreferencesSchema,
     ProfileSchema,
@@ -28,11 +31,13 @@ from backend.schemas import (
     UserDataPayload,
     UserDataResponse,
     UserDataSyncResponse,
+    UserDataWrite,
 )
-from backend.security import get_current_user
+from backend.security import ApiError, get_current_user
 from backend.services.chat_access import can_use_chat
 
 router = APIRouter(prefix="/api/user", tags=["user-data"])
+LEDGER_REFRESH = "Your ledger has changed. Please refresh and try again."
 
 
 def _gen_id() -> str:
@@ -52,6 +57,8 @@ def serialize_transaction(txn: Transaction) -> ExpenseSchema:
 
     return ExpenseSchema(
         id=txn.external_id,
+        ledgerId=txn.ledger_id,
+        rowVersion=txn.row_version,
         amount=txn.amount,
         bucket=txn.bucket,
         category=txn.category,
@@ -186,14 +193,62 @@ def get_user_data(
     )
 
 
-@router.post("/data", response_model=UserDataSyncResponse)
+def _ledger_fields(expense: ExpenseSchema) -> dict:
+    return {
+        "amount": expense.amount,
+        "txn_type": expense.type,
+        "bucket": expense.bucket,
+        "category": expense.category,
+        "txn_date": expense.date,
+        "note": expense.note,
+        "is_recurring": expense.isRecurring,
+        "is_investment": expense.isInvestment,
+        "asset_type": expense.assetType,
+    }
+
+
+def _apply_ledger_changes(db: Session, user_id: int, changes: LedgerChanges) -> None:
+    refs = [*changes.edits, *changes.deletes]
+    ids = {ref.ledgerId for ref in refs}
+    keys = {entry.key for entry in changes.creates}
+    if len(ids) != len(refs) or len(keys) != len(changes.creates):
+        raise ApiError(400, "Each transaction can be changed only once per save")
+    ledger = db.query(Transaction).filter(Transaction.user_id == user_id)
+    rows = {row.ledger_id: row for row in ledger.filter(Transaction.ledger_id.in_(ids))} if ids else {}
+    if any(ref.ledgerId not in rows or rows[ref.ledgerId].row_version != ref.rowVersion for ref in refs):
+        raise ApiError(409, LEDGER_REFRESH)
+    for entry in changes.edits:
+        for name, value in _ledger_fields(entry.expense).items():
+            setattr(rows[entry.ledgerId], name, value)
+    for entry in changes.deletes:
+        db.delete(rows[entry.ledgerId])
+    existing = {
+        row.create_key: row for row in ledger.filter(Transaction.create_key.in_(keys))
+    } if keys else {}
+    for entry in changes.creates:
+        fields = _ledger_fields(entry.expense)
+        if entry.key in existing:
+            if any(getattr(existing[entry.key], name) != value for name, value in fields.items()):
+                raise ApiError(409, LEDGER_REFRESH)
+            continue
+        db.add(Transaction(
+            user_id=user_id, external_id=_gen_id(), create_key=entry.key, source_type="web",
+            **fields,
+        ))
+
+
+@router.post("/data", response_model=UserDataSyncResponse, response_model_exclude_unset=True)
 def sync_user_data(
-    payload: UserDataPayload,
+    payload: UserDataWrite,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserDataSyncResponse:
     """Split and persist synced user state into normalized SQLAlchemy tables."""
     fields_set = payload.model_fields_set
+    if "expenses" in fields_set:
+        raise ApiError(409, "Please refresh MoneyWise before saving ledger changes.")
+    if payload.ledgerChanges is not None:
+        _apply_ledger_changes(db, current_user.id, payload.ledgerChanges)
 
     if "profile" in fields_set:
         existing_profile = db.query(UserProfile).filter(UserProfile.user_id == current_user.id).first()
@@ -212,29 +267,6 @@ def sync_user_data(
             existing_profile.savings_split = p.budgetSplits.savings
             existing_profile.banking_connected = p.bankingConnected
             existing_profile.sms_consent = p.smsConsent
-
-    if "expenses" in fields_set:
-        db.query(Transaction).filter(Transaction.user_id == current_user.id).delete()
-        for exp in payload.expenses:
-            db.add(
-                Transaction(
-                    external_id=exp.id or _gen_id(),
-                    user_id=current_user.id,
-                    amount=exp.amount,
-                    txn_type=exp.type,
-                    bucket=exp.bucket,
-                    category=exp.category,
-                    txn_date=exp.date,
-                    note=exp.note or "",
-                    is_recurring=exp.isRecurring,
-                    is_investment=exp.isInvestment,
-                    asset_type=exp.assetType or "",
-                    bank=exp.bank,
-                    timestamp_ms=exp.timestamp,
-                    dedupe_key=exp.dedupeKey,
-                    source_type="web",
-                )
-            )
 
     if "subscriptions" in fields_set:
         db.query(Subscription).filter(Subscription.user_id == current_user.id).delete()
@@ -297,5 +329,20 @@ def sync_user_data(
                             )
                         )
 
-    db.commit()
-    return UserDataSyncResponse(success=True, message="Finance data synced successfully")
+    try:
+        db.commit()
+    except (IntegrityError, StaleDataError):
+        db.rollback()
+        if payload.ledgerChanges is None:
+            raise
+        raise ApiError(409, LEDGER_REFRESH) from None
+
+    response = UserDataSyncResponse(success=True, message="Finance data synced successfully")
+    if payload.ledgerChanges is not None:
+        rows = (
+            db.query(Transaction)
+            .filter(Transaction.user_id == current_user.id)
+            .order_by(Transaction.id)
+        )
+        response.expenses = [serialize_transaction(row) for row in rows]
+    return response

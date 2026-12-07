@@ -51,6 +51,7 @@ import {
 } from './lib/budgetMath.js';
 import { CHAT_CONSENT_KEY, hasChatCapability, redactChatText, sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
+import { canSyncLedger, ledgerChanges, ledgerRows } from './lib/ledgerSync.js';
 
 const TAB_TITLES = {
   dashboard: 'Financial Dashboard',
@@ -237,14 +238,17 @@ export default function App() {
     }
   }, []);
 
+  const savingFinanceRef = useRef(false);
+  const financeSaveGeneration = useRef(0);
   const commitFinanceData = useCallback(
     async ({ nextProfile, nextExpenses, nextSubscriptions, nextGoals, nextPreferences, addedTxn = null }) => {
       const resolvedProfile = nextProfile !== undefined ? nextProfile : profile;
-      const resolvedExpenses = nextExpenses !== undefined ? nextExpenses : expenses;
+      let resolvedExpenses = nextExpenses !== undefined ? nextExpenses : expenses;
       const resolvedSubs = nextSubscriptions !== undefined ? nextSubscriptions : subscriptions;
       const resolvedGoals = nextGoals !== undefined ? nextGoals : goals;
       let resolvedPrefs = nextPreferences !== undefined ? nextPreferences : preferences;
 
+      let thresholdResult;
       if (addedTxn && resolvedProfile) {
         const res = evaluateThresholdNotification(
           addedTxn,
@@ -254,13 +258,54 @@ export default function App() {
           lastNotifiedTxnIdRef.current,
         );
         resolvedPrefs = res.updatedPreferences;
-        lastNotifiedTxnIdRef.current = res.nextLastNotifiedTxnId;
-        if (typeof window !== 'undefined' && res.nextLastNotifiedTxnId) {
-          localStorage.setItem('mw_last_notified_txn_id', res.nextLastNotifiedTxnId);
+        thresholdResult = res;
+      }
+
+      if (canSyncLedger(user, token)) {
+        if (savingFinanceRef.current) {
+          showToast('A save is already in progress. Please try again in a moment.', 'warning');
+          return false;
         }
-        if (res.notification) {
-          showToast(res.notification.toastMessage, res.notification.toastType);
-          triggerSystemNotification(res.notification.title, res.notification.message);
+        savingFinanceRef.current = true;
+        financeSaveGeneration.current += 1;
+        try {
+          const payload = {
+            ...(nextProfile !== undefined && { profile: resolvedProfile }),
+            ...(nextExpenses !== undefined && { ledgerChanges: ledgerChanges(expenses, resolvedExpenses) }),
+            ...(nextSubscriptions !== undefined && { subscriptions: resolvedSubs }),
+            ...(nextGoals !== undefined && { goals: resolvedGoals }),
+            ...((nextPreferences !== undefined || addedTxn) && { preferences: resolvedPrefs }),
+          };
+          const result = await syncUserData(token, payload);
+          if (getStoredToken() !== token) return false;
+          if (result.expenses) resolvedExpenses = ledgerRows(result.expenses);
+        } catch (err) {
+          if (err.status === 409 && getStoredToken() === token) {
+            try {
+              const data = await fetchUserData(token);
+              if (getStoredToken() === token) {
+                const currentRows = ledgerRows(data.expenses);
+                setExpenses(currentRows);
+                persistLocal({ expenses: currentRows });
+              }
+            } catch {
+              // Keep the last confirmed ledger and ask the user to refresh.
+            }
+          }
+          showToast(err.message || 'Failed to sync changes with server', 'warning');
+          return false;
+        } finally {
+          savingFinanceRef.current = false;
+        }
+      }
+
+      if (thresholdResult) {
+        const { nextLastNotifiedTxnId, notification } = thresholdResult;
+        lastNotifiedTxnIdRef.current = nextLastNotifiedTxnId;
+        if (nextLastNotifiedTxnId) localStorage.setItem('mw_last_notified_txn_id', nextLastNotifiedTxnId);
+        if (notification) {
+          showToast(notification.toastMessage, notification.toastType);
+          triggerSystemNotification(notification.title, notification.message);
         }
       }
 
@@ -278,38 +323,27 @@ export default function App() {
         preferences: resolvedPrefs,
       });
 
-      if (!user?.isGuest && token) {
-        try {
-          await syncUserData(token, {
-            profile: resolvedProfile,
-            expenses: resolvedExpenses,
-            subscriptions: resolvedSubs,
-            goals: resolvedGoals,
-            preferences: resolvedPrefs,
-          });
-        } catch (err) {
-          showToast(err.message || 'Failed to sync changes with server', 'warning');
-        }
-      }
+      return true;
     },
-    [profile, expenses, subscriptions, goals, preferences, persistLocal, user?.isGuest, token, showToast],
+    [profile, expenses, subscriptions, goals, preferences, persistLocal, user, token, showToast],
   );
 
   const refreshFromBackend = useCallback(async () => {
     const activeToken = getStoredToken();
-    if (!user?.loggedIn || user?.isGuest || !activeToken) return;
+    if (!user?.loggedIn || user?.isGuest || !activeToken || savingFinanceRef.current) return;
+    const generation = financeSaveGeneration.current;
     try {
       const data = await fetchUserData(activeToken);
-      if (getStoredToken() !== activeToken) return;
+      if (generation !== financeSaveGeneration.current || activeToken !== getStoredToken()) return;
       setChatAccessToken(data.capabilities?.chat === true ? activeToken : null);
       setProfile(data.profile || null);
-      setExpenses(data.expenses || []);
+      setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
       setGoals(data.goals || []);
       setPreferences(data.preferences || DEFAULT_PREFS);
       persistLocal({
         profile: data.profile || null,
-        expenses: data.expenses || [],
+        expenses: ledgerRows(data.expenses),
         subscriptions: data.subscriptions || [],
         goals: data.goals || [],
         preferences: data.preferences || DEFAULT_PREFS,
@@ -373,13 +407,13 @@ export default function App() {
       if (getStoredToken() !== res.access_token) return;
       setChatAccessToken(data.capabilities?.chat === true ? res.access_token : null);
       setProfile(data.profile || null);
-      setExpenses(data.expenses || []);
+      setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
       setGoals(data.goals || []);
       setPreferences(data.preferences || DEFAULT_PREFS);
       persistLocal({
         profile: data.profile || null,
-        expenses: data.expenses || [],
+        expenses: ledgerRows(data.expenses),
         subscriptions: data.subscriptions || [],
         goals: data.goals || [],
         preferences: data.preferences || DEFAULT_PREFS,
@@ -480,7 +514,7 @@ export default function App() {
       assetType: '',
     };
     setAddIncomeOpen(false);
-    await commitFinanceData({ nextExpenses: [...expenses, creditTxn] });
+    if (!await commitFinanceData({ nextExpenses: [...expenses, creditTxn] })) return;
     showToast(`₹${formatNumber(amt)} added to Available Balance`, 'success');
   };
 
@@ -488,16 +522,22 @@ export default function App() {
     let nextExpenses;
     let savedTxn;
     if (payload.id) {
+      const original = expenseModalState.item;
+      const current = expenses.find((row) => row.id === payload.id);
+      if (!user?.isGuest && (!current || current.rowVersion !== original?.rowVersion)) {
+        showToast('Your ledger has changed. Please refresh and try again.', 'warning');
+        setExpenseModalState({ open: false, item: null });
+        return;
+      }
       savedTxn = { ...payload };
       nextExpenses = expenses.map((x) => (x.id === payload.id ? { ...x, ...savedTxn } : x));
-      showToast('Transaction updated successfully', 'success');
     } else {
       savedTxn = { ...payload, id: generateId() };
       nextExpenses = [...expenses, savedTxn];
-      showToast('Transaction logged successfully', 'success');
     }
     setExpenseModalState({ open: false, item: null });
-    await commitFinanceData({ nextExpenses, addedTxn: savedTxn });
+    if (!await commitFinanceData({ nextExpenses, addedTxn: savedTxn })) return;
+    showToast(payload.id ? 'Transaction updated successfully' : 'Transaction logged successfully', 'success');
   };
 
   const handleDeleteExpense = async (id) => {
@@ -507,7 +547,7 @@ export default function App() {
     );
     if (!confirmed) return;
     const nextExpenses = expenses.filter((x) => x.id !== id);
-    await commitFinanceData({ nextExpenses });
+    if (!await commitFinanceData({ nextExpenses })) return;
     showToast('Transaction removed', 'warning');
   };
 
@@ -535,7 +575,6 @@ export default function App() {
           return x;
         });
       }
-      showToast(`${payload.name} subscription updated`, 'success');
     } else {
       nextSubs.push({ ...payload, id: generateId() });
       nextExpenses.push({
@@ -550,11 +589,11 @@ export default function App() {
         isInvestment: false,
         assetType: '',
       });
-      showToast(`${payload.name} subscription linked`, 'success');
     }
 
     setSubModalState({ open: false, item: null });
-    await commitFinanceData({ nextSubscriptions: nextSubs, nextExpenses });
+    if (!await commitFinanceData({ nextSubscriptions: nextSubs, nextExpenses })) return;
+    showToast(`${payload.name} subscription ${payload.id ? 'updated' : 'linked'}`, 'success');
   };
 
   const handleDeleteSubscription = async (id) => {
@@ -575,7 +614,7 @@ export default function App() {
     );
     if (!confirmed) return;
     const nextExpenses = expenses.filter((x) => x.id !== id);
-    await commitFinanceData({ nextExpenses });
+    if (!await commitFinanceData({ nextExpenses })) return;
     showToast('Ledger subscription deleted', 'success');
   };
 
@@ -585,7 +624,7 @@ export default function App() {
       const target = expenses.find((x) => x.id === id);
       if (!target) return;
       const nextExpenses = expenses.map((x) => (x.id === id ? { ...x, date: todayStr } : x));
-      await commitFinanceData({ nextExpenses });
+      if (!await commitFinanceData({ nextExpenses })) return;
       showToast(`Access logged for ${target.note || target.category} (Ledger)`, 'success');
     } else {
       const target = subscriptions.find((s) => s.id === id);
@@ -619,18 +658,17 @@ export default function App() {
           return x;
         });
       }
-      showToast(`Savings target "${payload.name}" updated`, 'success');
     } else {
       nextGoals.push({
         ...payload,
         id: generateId(),
         createdAt: new Date().toISOString().split('T')[0],
       });
-      showToast(`Savings target "${payload.name}" created`, 'success');
     }
 
     setGoalModalState({ open: false, item: null });
-    await commitFinanceData({ nextGoals, nextExpenses });
+    if (!await commitFinanceData({ nextGoals, nextExpenses })) return;
+    showToast(`Savings target "${payload.name}" ${payload.id ? 'updated' : 'created'}`, 'success');
   };
 
   const handleDeleteGoal = async (id) => {
@@ -662,7 +700,7 @@ export default function App() {
       isInvestment: false,
       assetType: '',
     };
-    await commitFinanceData({ nextExpenses: [...expenses, newTxn] });
+    if (!await commitFinanceData({ nextExpenses: [...expenses, newTxn] })) return;
     showToast(`Contribution of ₹${formatNumber(amt)} saved`, 'success');
   };
 
@@ -679,7 +717,7 @@ export default function App() {
       isInvestment: true,
       assetType,
     };
-    await commitFinanceData({ nextExpenses: [...expenses, newTxn], addedTxn: newTxn });
+    if (!await commitFinanceData({ nextExpenses: [...expenses, newTxn], addedTxn: newTxn })) return;
     showToast(`Logged ₹${formatNumber(amount)} under "${name}" successfully!`, 'success');
   };
 
@@ -699,7 +737,7 @@ export default function App() {
           ((x.note || '').trim() || x.assetType || 'Others') === name
         ),
     );
-    await commitFinanceData({ nextExpenses });
+    if (!await commitFinanceData({ nextExpenses })) return;
     showToast('Asset holdings sold & removed', 'warning');
   };
 
@@ -724,8 +762,8 @@ export default function App() {
       (x) => x.bucket === 'Uncategorized' || x.category === 'Uncategorized',
     ).length;
 
+    if (!await commitFinanceData({ nextExpenses, addedTxn: resolvedItem })) return;
     if (remainingCount === 0) setUncatOpen(false);
-    await commitFinanceData({ nextExpenses, addedTxn: resolvedItem });
     showToast(`Transaction categorized as ${bucket}`, 'success');
   };
 
@@ -884,13 +922,15 @@ export default function App() {
       try {
         await syncUserData(token, {
           profile: null,
-          expenses: [],
+          ledgerChanges: ledgerChanges(expenses, []),
           subscriptions: [],
           goals: [],
           preferences: DEFAULT_PREFS,
         });
-      } catch {
-        // Non-blocking fallback
+      } catch (err) {
+        showToast(err.message || 'Could not clear data. Please refresh and try again.', 'warning');
+        await refreshFromBackend();
+        return;
       }
     }
 

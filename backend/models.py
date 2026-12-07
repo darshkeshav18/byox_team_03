@@ -1,6 +1,7 @@
 """Normalized SQLAlchemy ORM models for MoneyWise."""
 
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from sqlalchemy import (
     BigInteger,
@@ -140,10 +141,16 @@ class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
         UniqueConstraint("user_id", "capture_id", name="uq_user_capture_id"),
+        UniqueConstraint("user_id", "ledger_id", name="uq_user_ledger_id"),
+        UniqueConstraint("user_id", "create_key", name="uq_user_ledger_create_key"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     external_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    ledger_id: Mapped[str] = mapped_column(String(32), default=lambda: uuid4().hex, nullable=False)
+    create_key: Mapped[str | None] = mapped_column(String(64))
+    row_version: Mapped[int] = mapped_column(Integer, server_default="1", nullable=False)
+    __mapper_args__ = {"version_id_col": row_version}
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
