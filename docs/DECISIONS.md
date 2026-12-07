@@ -115,3 +115,11 @@ This log records every technical assumption or conservative choice made during t
   git push origin main
   ```
 - **Vercel Instant Rollback Option:** Open **Vercel Dashboard → `byox-team-03` → Deployments**, select the previous `8edd4e3` production deployment, and click **Promote to Production** to restore the previous bundle immediately while preparing any Git revert commit.
+
+## Categorization (Workstream B)
+
+### 18. Rule-Based Categorizer as Pure Functions (`backend/services/categorizer/`)
+- **Decision:** Start the categorization funnel with a fixed keyword list for well-known merchants (`rules.py`), matched on whole words against a cleaned merchant key (`merchant.py`), longest keyword first. The functions take text and return a suggestion; they do not read the database and are not yet called by any route.
+- **Reason:** Needs no AI provider, no schema change and no shared-file edit, so it cannot collide with the chatbot workstream, and it is fully covered by synthetic fixtures (`shared/fixtures/categorizer_fixtures.json`).
+- **Assumptions:** Only debits are categorized. A bucket the user already chose is never overridden; a rule pointing at another bucket gives no suggestion. Brand names score `0.9`, generic words such as `pharmacy` or `rent` score `0.6`. Unknown payees (people, small shops) get no guess. The starter merchant list is a draft awaiting team review.
+- **Alternative Rejected:** Substring matching (would turn "Cola" into Ola / Transport), or storing rules in the database before the statuses and migration order are agreed.
