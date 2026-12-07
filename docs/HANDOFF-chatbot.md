@@ -12,10 +12,12 @@
 
 ## Next
 
-- Fetch and read this handoff when resuming. Review the help entries below before enabling them. Then run a local admin browser demo with synthetic data and `LLM_PROVIDER=fake`.
-- Keep the full help responses pending review. TC-03 is open because ledger rows lack a reliable merchant field. TC-05 and TC-22 are deferred. Audit and investment tools are outside the demo.
+- Fetch and read this handoff and Workstream B's handoff when resuming.
+- Stage 1 is a separate `ledger-save-fix` branch from fresh `origin/main`. Await Samhita's approval of the plan and answer on whether `0002_chat_usage` was applied to any real or shared database. Stage 2 waits for her confirmation that the ledger fix is on main.
+- Stage 2 targets Gemini and hybrid retrieval with explicit consent and the owner-controlled public rollout gate. Stop for review after retrieval, before wiring the final chat flow.
+- The help drafts below are approved. TC-03 remains open where the ledger lacks reliable merchant evidence. TC-05 and TC-22 are deferred. Audit and investment tools are outside scope.
 - UTC capture dates and destructive browser ledger saves remain as tracked limitations in `docs/DECISIONS.md`. The browser-save fix is the next separate task when requested.
-- Deployment and merge require Samhita's approval. A real provider and key are outside this branch's demo scope.
+- Deployment and merge are owner actions. Provider evaluation uses synthetic data only.
 
 ## Verification commands
 
@@ -29,7 +31,7 @@ npm --prefix frontend run build
 
 For this Windows machine, the Python suite ran through Ubuntu WSL because Windows Application Control blocked native dependencies. The local WSL virtual environment is under the ignored `.venv/wsl` directory. Use `npm.cmd` in PowerShell if its execution policy blocks `npm.ps1`.
 
-## Help draft for approval
+## Approved help content
 
 | Question | Draft answer |
 |---|---|
