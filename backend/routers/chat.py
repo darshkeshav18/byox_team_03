@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -17,10 +17,12 @@ from backend.security import ApiError, get_current_user
 from backend.services.chat.chat_logic import TOOLS, redact
 from backend.services.chat.demo import demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
+from backend.services.chat.help_content import search_help
 from backend.services.chat.llm.base import LLMResponse
 from backend.services.chat.llm.factory import get_provider
 from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
+from backend.services.chat.retrieval import lock_search_owner, reconcile_batch, search_ledger
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
 from backend.services.chat_access import can_use_chat, consent_matches_mode, uses_free_routing
 
@@ -43,6 +45,16 @@ class ConsentRequest(BaseModel):
     accepted: StrictBool
 
 
+class SearchIndexRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    consentReceipt: str = Field(min_length=32, max_length=32)
+
+
+class SearchRequest(SearchIndexRequest):
+    corpus: Literal["ledger", "help"]
+    query: str = Field(min_length=1, max_length=200)
+
+
 def require_chat_access(current_user: User = Depends(get_current_user)) -> User:
     if not can_use_chat(current_user):
         raise ApiError(403, "The AI Assistant is not enabled for this account")
@@ -59,10 +71,12 @@ def grant_consent(
         raise ApiError(400, "Confirm you are 18 or older and agree to AI processing")
     settings = get_settings()
     receipt = f"f-{uuid4().hex[:30]}" if uses_free_routing(settings) else uuid4().hex
-    consent = db.get(ChatConsent, user.id)
+    owner_id = user.id
+    lock_search_owner(db, owner_id)
+    consent = db.get(ChatConsent, owner_id)
     if consent is None or not consent_matches_mode(consent.receipt, settings):
         if consent is None:
-            consent = ChatConsent(user_id=user.id, receipt=receipt)
+            consent = ChatConsent(user_id=owner_id, receipt=receipt)
             db.add(consent)
         else:
             consent.receipt = receipt
@@ -70,7 +84,7 @@ def grant_consent(
             db.commit()
         except IntegrityError:
             db.rollback()
-            consent = db.get(ChatConsent, user.id)
+            consent = db.get(ChatConsent, owner_id)
             if consent is None or not consent_matches_mode(consent.receipt, settings):
                 raise ApiError(409, "Your consent changed. Please try again") from None
     return {"receipt": consent.receipt}
@@ -78,11 +92,42 @@ def grant_consent(
 
 @router.delete("/chat/consent")
 def revoke_consent(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    consent = db.get(ChatConsent, user.id)
+    owner_id = user.id
+    lock_search_owner(db, owner_id)
+    consent = db.get(ChatConsent, owner_id)
     if consent is not None:
         db.delete(consent)
         db.commit()
     return {"revoked": True}
+
+
+def _require_search_consent(db: Session, owner_id: int, receipt: str) -> None:
+    consent = db.get(ChatConsent, owner_id)
+    if not uses_free_routing(get_settings()) or not receipt.startswith("f-") or consent is None or consent.receipt != receipt:
+        raise ApiError(403, "Confirm your consent before searching MoneyWise")
+
+
+@router.post("/chat/search/index")
+def index_search_documents(
+    payload: SearchIndexRequest,
+    user: User = Depends(require_chat_access),
+    db: Session = Depends(get_db),
+):
+    _require_search_consent(db, user.id, payload.consentReceipt)
+    return reconcile_batch(db, user.id, payload.consentReceipt)
+
+
+@router.post("/chat/search")
+def get_search_results(
+    payload: SearchRequest,
+    user: User = Depends(require_chat_access),
+    db: Session = Depends(get_db),
+):
+    _require_search_consent(db, user.id, payload.consentReceipt)
+    matches = search_help(payload.query) if payload.corpus == "help" else search_ledger(
+        db, user.id, payload.consentReceipt, payload.query,
+    )
+    return {"matches": matches}
 
 
 def _route_free_chat(

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -30,6 +31,29 @@ class ChatConsent(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     receipt: Mapped[str] = mapped_column(String(32), default=lambda: uuid4().hex)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ChatSearchProgress(Base):
+    __tablename__ = "chat_search_progress"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("chat_consents.user_id", ondelete="CASCADE"), primary_key=True)
+    last_transaction_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ChatSearchDocument(Base):
+    __tablename__ = "chat_search_documents"
+    __table_args__ = (
+        UniqueConstraint("user_id", "ledger_id", name="uq_chat_search_owner_ledger"),
+        Index("ix_chat_search_owner_merchant", "user_id", "merchant"),
+    )
+
+    transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("chat_consents.user_id", ondelete="CASCADE"))
+    ledger_id: Mapped[str] = mapped_column(String(32))
+    source_version: Mapped[int] = mapped_column(Integer)
+    merchant: Mapped[str | None] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(String(200))
+    keywords: Mapped[str] = mapped_column(Text)
 
 
 class ChatUsage(Base):

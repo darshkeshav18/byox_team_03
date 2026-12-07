@@ -41,7 +41,7 @@ def test_alembic_upgrade_from_baseline_matches_sqlalchemy_models(tmp_path):
     migrated_engine = create_db_engine(db_url)
     try:
         with migrated_engine.connect() as conn:
-            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0003_chat_usage"
+            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0004_chat_keyword_search"
             mc = MigrationContext.configure(conn)
             diff = compare_metadata(mc, Base.metadata)
         assert diff == [], f"Schema drift detected between Alembic head and models.py: {diff}"
