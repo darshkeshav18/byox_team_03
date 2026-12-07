@@ -121,12 +121,12 @@ Still open (do not assume answers):
   - Assumptions: `docs/DECISIONS.md` sections 18 to 21.
 - Phase 1A (approved 2026-12-07; no migration; one sub-step at a time, report and wait after each):
   - 1A-1 DONE: merged `origin/main`, switched the link to `ledger_id`, matcher updated for answer 5.
-  - 1A-2 NEXT: `GET /api/categorization/suggestions` in new `backend/routers/categorization.py`.
+  - 1A-2 DONE: `GET /api/categorization/suggestions` in new `backend/routers/categorization.py`.
     Read-only, saves nothing. Rule suggestions for the user's debit rows that are Uncategorized or
     exactly "Other Needs / Other Wants / Other Savings", keyed by `ledger_id`, merchant text from the
-    row's `note`. For an "Other ..." row the suggestion stays inside that bucket. Plus the two
-    approved lines in `main.py`.
-  - 1A-3: "Suggested: <category>" badge in `ExpensesTab.jsx` with Confirm (one tap, through her save
+    row's `note`. For an "Other ..." row the suggestion stays inside that bucket. The two
+    approved lines are in `main.py`. Tests: `backend/tests/test_categorization_suggestions.py`.
+  - 1A-3 NEXT: "Suggested: <category>" badge in `ExpensesTab.jsx` with Confirm (one tap, through her save
     path via the approved `App.jsx` handler) and Change (opens the existing edit window).
     API call in new `frontend/src/lib/categorizationApi.js`. Signed-in users only.
   - 1A-4: `StatementUploadModal.jsx` shows an honest "coming soon" message, no file picker, and does
@@ -152,6 +152,10 @@ Still open (do not assume answers):
   - `npm --prefix frontend run build`
   - `cd android && ./gradlew testDebugUnitTest` (only if Android changes)
 - Unfinished: nothing half-done.
+- Watch: on 2026-12-07 one full `pytest` run showed 1 failure that did not come back in 19 further
+  runs; the failing test's name was not captured. Timing-sensitive tests exist in
+  `test_phase2_auth_sync.py`, `test_phase4_ingest_and_parsers.py` and `test_phase5_reports_and_admin.py`
+  (not B's). If it recurs, capture the name with `python -m pytest -q -rf` and tell Toshimah.
 
 ## 6. Parallel-work rules
 
