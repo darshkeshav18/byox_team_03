@@ -165,3 +165,9 @@ This log records every technical assumption or conservative choice made during t
 - **Reason:** The user stays in control: nothing is categorized until they tap, and the change goes through the same row-version check as any other edit.
 - **Assumptions:** Only signed-in users get suggestions; Guest Mode makes no request. Suggestions are optional, so any failure (offline, server error) silently shows no badges and never blocks the ledger. The browser re-checks each row before showing a badge, so a suggestion fetched before an edit is not shown on a row that has since been categorized, and a bucket the user chose is never overridden. Suggestions are fetched again only when the set of rows needing a category changes. Hovering the badge shows the reason. A stale row version on Confirm gives the existing "please refresh" message.
 - **Alternative Rejected:** Applying suggestions automatically, or calling the save API directly from the new file, which would bypass confirmation or the row-version system.
+
+### 24. Honest "Coming Soon" Statement Window
+- **Decision:** `StatementUploadModal.jsx` no longer has a file picker or a pretend "12 entries logged" success. It shows "Statement import is coming soon. Nothing has been imported." and a Close button.
+- **Reason:** The old window read no file, yet reported a successful import and finished onboarding as if the bank were linked. That misleads the user about their data.
+- **Assumptions:** The component keeps its name and still accepts the same props, so `OnboardingScreen.jsx` needs no change; `onParsed` is simply never called, so closing the window leaves the user on the same onboarding step with the bank not linked. The onboarding card that opens the window keeps its current wording for now.
+- **Alternative Rejected:** Hiding the card entirely, which needs an edit to the onboarding screen and removes the hint that the feature is planned.

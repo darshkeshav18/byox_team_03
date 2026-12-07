@@ -53,7 +53,7 @@ Never edit their file. Do not create any other agent-context file.
 |---|---|---|
 | Every browser save deletes and recreates all of a user's transactions, wiping capture data and any new B columns | `sync_user_data`, `backend/routers/user_data.py` | FIXED on `main` by Samhita (`0002_ledger_save`, merged 2026-12-07). Rows are edited in place; capture data is kept. Her code: do not edit |
 | Capture date stored in UTC (00:00-05:29 IST lands on the previous day) | `routers/ingest.py`, `routers/transactions.py` | OPEN. Not in this phase (answer 2). Do not touch |
-| Statement picker is fake ("12 entries logged") | `frontend/src/components/StatementUploadModal.jsx` | Approved to replace with an honest message (Phase 1A-4) |
+| Statement picker is fake ("12 entries logged") | `frontend/src/components/StatementUploadModal.jsx` | Fixed in Phase 1A-4: honest "coming soon" message |
 | 5-second rule can merge two real same-amount payments | `routers/ingest.py` | Known, inherited, unchanged |
 | Raw SMS kept forever in `transactions.raw_text` and the phone queue | `models.py`, `ApiClient.kt` | OPEN, retention rule undecided |
 | Popup sets only a bucket ("Other Needs" etc.), never a category | `routers/transactions.py` | Known, design must allow for it |
@@ -131,8 +131,12 @@ Still open (do not assume answers):
     edit window). API call and helpers in new `frontend/src/lib/categorizationApi.js`; styles appended
     to `style.css`. Signed-in users only. Tests: `frontend/src/lib/__tests__/categorizationApi.test.js`.
     Checked by hand in a local run with a synthetic account.
-  - 1A-4 NEXT (needs the owner's OK to start): `StatementUploadModal.jsx` shows an honest "coming soon" message, no file picker, and does
-    not mark the bank as linked.
+  - 1A-4 DONE: `StatementUploadModal.jsx` shows "Statement import is coming soon. Nothing has been
+    imported." with a Close button. No file picker, no fake success message, and it never calls
+    `onParsed`, so the bank is not marked as linked. `OnboardingScreen.jsx` was not changed; its
+    card still reads "Import monthly statement files in PDF or CSV format" (ask the owner before
+    rewording it).
+  - Phase 1A is complete. Nothing else may start until the owner approves it.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
   category" on confirm or change. Capture must never fail because of categorization.
