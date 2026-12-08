@@ -58,7 +58,7 @@ Never edit their file. Do not create any other agent-context file.
 | Raw SMS kept forever in `transactions.raw_text` and the phone queue | `models.py`, `ApiClient.kt` | OPEN, retention rule undecided |
 | Popup sets only a bucket ("Other Needs" etc.), never a category | `routers/transactions.py` | Known, design must allow for it |
 | No merchant column; payee text sits in the editable `note` | `models.py` | Worked around: the payee is re-read from `raw_text` (`services/merchant_memory.py`) |
-| Migration `0005_merchant_preferences` is attached after `0002`, not after Samhita's `0004` | `backend/alembic/versions/` | OPEN. Re-point `down_revision` to `0004_chat_keyword_search` once her migrations are on `main`, BEFORE running it on any real database |
+| Migration `0005_merchant_preferences` has not been run on the real database | `backend/alembic/versions/` | OPEN. The owner runs `alembic upgrade head` (never the assistant). Until then capture and rules work; only "remember" is inactive. It now sits after `0004_chat_keyword_search` (re-pointed 2026-12-08) |
 | Vercel request limit 4.5 MB; no background workers | deployment | Design constraint for uploads and the AI step |
 | Not tested on a physical phone | `android/` | OPEN |
 
@@ -114,7 +114,9 @@ Never edit their file. Do not create any other agent-context file.
   - Owner approved appending the `MerchantPreference` class at the end of SHARED `backend/models.py`.
   - Order for a new payment: a bucket tapped for that payment, then the user's remembered category for
     the merchant, then the rules. Preferences are per user. Changing one never changes past payments.
-  - Merging to `main` is the owner's decision; do not merge.
+  - Merging to `main` is the owner's decision. On 2026-12-08 the owner said to merge `categorization`
+    into `main`, and approved changing one line in `backend/tests/test_phase8_migrations_and_spa.py`
+    (Samhita's) so the expected newest migration is `0005_merchant_preferences`.
 
 Still open (do not assume answers):
 1. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
@@ -131,7 +133,8 @@ Still open (do not assume answers):
 
 ## 5. Current state
 
-- Branch: `categorization`. `origin/main` (`6c8cf7c`) was merged in on 2026-12-07.
+- Branch: `categorization`. `origin/main` was merged in again on 2026-12-08 (`67374b4`, which contains
+  Samhita's merged `chatbot-backend`); the only conflict was `docs/DECISIONS.md`, both sides kept.
   Run `git log -1 --oneline` for the branch tip.
 - Done (all pure code, not called by the app):
   - `backend/services/categorizer/`: `rules.py` (merchant rules, run-together names), `merchant.py`
@@ -229,9 +232,9 @@ Still open (do not assume answers):
   under Savings is not marked as an investment holding; only exact known brands are auto-applied.
 - Known limits of Phase 1A: no suggestions in Guest Mode; a badge cannot be dismissed for good until
   the B table exists; dashboards are unchanged because nothing is applied until the user confirms.
-- Alembic (checked 2026-12-08): `main` head is `0002_ledger_save`. `chatbot-backend` (not merged) has
-  `0003_chat_usage` and `0004_chat_keyword_search`. B has `0005_merchant_preferences`, for now
-  attached after `0002` (see section 3). It has not been run on any real database. Fetch and list heads
+- Alembic (checked 2026-12-08): one chain, `0001` -> `0002_ledger_save` -> `0003_chat_usage` ->
+  `0004_chat_keyword_search` -> `0005_merchant_preferences` (head, B's). `0005` has not been run on
+  any real database (see section 3). Fetch and list heads
   before creating one; if two heads appear, stop and ask.
 - How the ledger works now (Samhita's fix, on `main`): each transaction has `ledger_id`,
   `row_version` and `create_key`. In the browser a row's `id` is its `ledger_id`. Saves send explicit
