@@ -9,7 +9,7 @@
 - Admin-only chat endpoint and capability, with database authorization on every request.
 - Keyless fake provider, database-backed usage reservations, and read-only spending, budget, subscription, comparison, and goal answers.
 - Admin UI with device consent and retry feedback, plus the existing guest card and non-admin preview.
-- Stage 1 is merged. The owner confirmed that the old chat revision was unapplied and approved the new order.
+- The ledger-save fix is merged. The chatbot rollout still needs the owner's migration, merge, and smoke checks. The owner confirmed that the old chat revision was unapplied and approved the new order.
 - Stage 2a/2b add the public rollout switch, 18+ consent and revocation, atomic usage reservations, and a free Gemini Flash-Lite route that accepts only fixed generic labels. The paid Gemini and embedding adapters and the fakes remain available. Tests use mocked Gemini payloads and isolated SQLite.
 - Stage 2c adds consent-bound ledger keyword search, a 50-row reconciliation endpoint, and versioned approved help. SQLite and disposable PostgreSQL 16 passed lifecycle and cross-account isolation tests. Full suite: 79 pytest tests, 23 Vitest tests, and frontend build.
 - Free-mode chat now uses approved help and exact merchant totals across all current indexed matches. Signed-in consenting browsers reconcile the index while visible and online. Full suite: 81 pytest tests including local PostgreSQL, 26 Vitest tests, and a successful frontend build.
@@ -50,9 +50,50 @@ The demo also includes subscription and savings-goal data. Ask “Show my recurr
 
 ## Release order
 
-1. Confirm a restorable backup on the intended Neon database. Verify its revision with `python -m alembic current` using `DATABASE_URL_UNPOOLED` set to the direct URL. From `0002_ledger_save`, `python -m alembic upgrade 0004_chat_keyword_search` applies both chatbot revisions. Check the resulting revision before deploying the chatbot code.
-2. Configure the Vercel backend with its pooled URL and `LLM_PROVIDER=gemini_free`. Use an API key from a verified Free Tier Google project with billing disabled for an optional hosted routing test. Keep the paid-service confirmation off and public access off for the admin smoke.
-3. Once the database and configuration are ready, integrate this branch into `main` and verify the Vercel build. Test the signed-in admin in the website and physical APK. The installed APK must point at the deployed MoneyWise site. Turn public chat on after the device and privacy checks.
+1. In Neon, verify that the production branch has a restorable backup or restore point. Record the branch, database, and restore time in IST. In Vercel, record the current production deployment and commit so you can roll back to them. Pause if the backup or restore point is unavailable.
+2. In WSL, run this block yourself. In Neon, select the production branch and database, turn connection pooling off in the connection dialog, and paste the direct connection URL at the silent prompt. Check that the first output says `0002_ledger_save` before typing `upgrade`. Check that the final output says `0004_chat_keyword_search (head)` before continuing. If either check differs or a command fails, stop and retain the output with credentials removed.
+
+   ```bash
+   (
+     set +x
+     set -e
+     cd /mnt/c/Samhita/MoneyWise
+     git fetch origin
+     git switch chatbot-backend
+     git merge --ff-only origin/chatbot-backend
+     read -r -s -p 'Production Neon direct URL: ' DATABASE_URL_UNPOOLED
+     printf '\n'
+     case "$DATABASE_URL_UNPOOLED" in
+       postgresql://*|postgres://*|postgresql+psycopg://*) ;;
+       *) printf 'Expected a PostgreSQL URL. Stopping.\n'; exit 1 ;;
+     esac
+     case "${DATABASE_URL_UNPOOLED#*://}" in
+       *-pooler.*) printf 'Use the direct Neon URL. Stopping.\n'; exit 1 ;;
+     esac
+     export DATABASE_URL_UNPOOLED
+     .venv/wsl/bin/python -m alembic current
+     read -r -p 'If the revision is 0002_ledger_save, type upgrade: ' confirm
+     [ "$confirm" = upgrade ] || exit 1
+     .venv/wsl/bin/python -m alembic upgrade 0004_chat_keyword_search
+     .venv/wsl/bin/python -m alembic current
+   )
+   ```
+
+3. In Vercel → Project → Settings → Environment Variables, set these for **Production**. Leave the existing pooled database connection in place. Leave `GEMINI_API_KEY` and `GEMINI_FREE_TIER_CONFIRMED` unset in Production, including any shared variables linked to this project.
+
+   ```dotenv
+   LLM_PROVIDER=gemini_free
+   CHAT_PUBLIC_ENABLED=false
+   EMBEDDINGS_ENABLED=false
+   GEMINI_PAID_SERVICE_CONFIRMED=false
+   ```
+
+4. Merge the `chatbot-backend` → `main` pull request in GitHub. Record the resulting commit on `main`.
+5. In Vercel → Deployments, confirm the **Production** deployment is Ready, is serving the production domain, and shows the resulting commit from step 4. Use the production URL for the smoke checks.
+6. Sign in on the website with a synthetic admin account. Open **AI Assistant**, check the 18+ box and opt in. Ask “Can I export to Excel?” and check the answer points to Monthly Audit for PDF and PowerPoint. Add a synthetic debit in the current month with note `Merchant: Example Cafe`, leave the app open and online for the index to catch up, then ask “How much did I spend at Example Cafe this month?” Check that the total matches the synthetic entries. Withdraw consent in the assistant and check that chat requires consent again. Repeat on the released APK, then withdraw again. On the website also check that a signed-in non-admin gets the fixed preview reply and a signed-out guest gets the sign-in card.
+7. If rollout fails, roll back to the previous successful production deployment in Vercel and check the site serves that deployment. Keep the two additive migrations in place during an app rollback. If there is a database incident requiring a restore, pause writes and review the effects with the team before restoring. A restore to the recorded point can discard later transactions. Keep public access off during rollout and rollback.
+
+The database goes first because the new app reads chat tables when loading eligible accounts. The old app can run with the added tables. The production settings go in before merge so the first new deployment uses admin-only local answers with no Gemini calls.
 
 ## Verification commands
 
