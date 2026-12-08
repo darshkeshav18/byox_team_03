@@ -143,10 +143,14 @@ def test_phone_captured_rows_get_suggestions_and_a_tapped_bucket_is_respected(cl
         res = client.post("/api/ingest", json=body, headers=headers)
         assert res.status_code == 200 and res.json()["status"] == "stored"
 
-    capture("cap-1", "Swiggy", 1796100000000)  # popup ignored -> Uncategorized
+    # Since auto-categorization at capture, a confident match (an exact brand) is applied when the
+    # capture is stored, so it needs no suggestion. Suggestions remain for medium-confidence matches.
+    capture("cap-1", "BLINKITCOMMERCE", 1796100000000)  # run-together name, popup ignored -> Uncategorized
     capture("cap-2", "Swiggy", 1796100060000, "Need")  # user tapped Need -> Other Needs
-    capture("cap-3", "BigBasket", 1796100120000, "Need")
+    capture("cap-3", "Sunrise Pharmacy", 1796100120000, "Need")  # generic word, tapped Need -> Other Needs
     capture("cap-4", "Alex Store", 1796100180000)
+    capture("cap-5", "Swiggy", 1796100240000)  # exact brand -> categorized at capture
+    capture("cap-6", "BLINKITCOMMERCE", 1796100300000, "Want")  # tapped Want: a Needs rule must not be offered
 
     with session_factory() as db:
         ledger_ids = {row.capture_id: row.ledger_id for row in db.query(models.Transaction).all()}
@@ -154,5 +158,9 @@ def test_phone_captured_rows_get_suggestions_and_a_tapped_bucket_is_respected(cl
     found = by_ledger_id(client, headers)
 
     assert set(found) == {ledger_ids["cap-1"], ledger_ids["cap-3"]}
-    assert found[ledger_ids["cap-1"]]["category"] == "Food Delivery"
-    assert (found[ledger_ids["cap-3"]]["bucket"], found[ledger_ids["cap-3"]]["category"]) == ("Needs", "Groceries")
+    assert (found[ledger_ids["cap-1"]]["bucket"], found[ledger_ids["cap-1"]]["category"]) == ("Needs", "Groceries")
+    assert (found[ledger_ids["cap-3"]]["bucket"], found[ledger_ids["cap-3"]]["category"]) == ("Needs", "Medical")
+
+    with session_factory() as db:
+        auto_row = db.query(models.Transaction).filter(models.Transaction.capture_id == "cap-5").one()
+        assert (auto_row.bucket, auto_row.category) == ("Wants", "Food Delivery")

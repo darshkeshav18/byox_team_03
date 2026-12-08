@@ -1,5 +1,6 @@
 """Authoritative mobile capture ingestion endpoint (POST /api/ingest)."""
 
+import logging
 import secrets
 from datetime import datetime, timezone
 from typing import Literal
@@ -17,6 +18,9 @@ from backend.schemas import IngestRequest
 from backend.security import get_current_user
 from backend.services.bank_parsers import parse_transaction_message, resolve_bank_label
 from backend.services.budget_503020 import effective_income, get_current_month_expenses, js_round
+from backend.services.categorizer import confident_category
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -50,16 +54,46 @@ class IngestResponse(BaseModel):
     savings_warning: SavingsWarningPayload | None = None
 
 
+def _auto_category(merchant_text: str | None, user_bucket: str | None = None) -> tuple[str, str] | None:
+    """Bucket and category the rules are confident about, or None.
+
+    Categorization is an extra: any error here means "no automatic category",
+    so a capture is always saved. Only the error type is logged, never the text.
+    """
+    try:
+        suggestion = confident_category(merchant_text, user_bucket=user_bucket)
+    except Exception as exc:  # noqa: BLE001 - capture must never fail because of categorization
+        logger.warning("Categorizer failed (%s); capture saved without an automatic category", type(exc).__name__)
+        return None
+    if suggestion is None or (user_bucket is not None and suggestion.bucket != user_bucket):
+        return None
+    return suggestion.bucket, suggestion.category
+
+
 def _apply_late_category(txn: Transaction, requested_category: str | None) -> bool:
-    """Only fill bucket/category if the surviving row is still Uncategorized."""
+    """Apply a popup tap that arrives after the capture was stored.
+
+    The tap is applied when the row is still Uncategorized, or when nobody has
+    touched the row since the server categorized it automatically (row_version
+    is still 1). A row the user already tapped or edited is never changed.
+    The tapped bucket is kept; a confident rule may pick the category inside it.
+    """
     if not requested_category or not requested_category.strip():
         return False
     if requested_category.strip().lower() == "uncategorized":
         return False
-    if txn.bucket != "Uncategorized" and txn.category != "Uncategorized":
+    still_uncategorized = txn.bucket == "Uncategorized" or txn.category == "Uncategorized"
+    untouched_since_capture = txn.txn_type == "debit" and txn.row_version == 1
+    if not still_uncategorized and not untouched_since_capture:
         return False
 
     bucket, sub_category, _ = _map_bucket_and_category(txn.txn_type, requested_category)
+    if not still_uncategorized and bucket == txn.bucket:
+        return False  # the tap agrees with the automatic bucket: keep its more specific category
+    if txn.txn_type == "debit":
+        auto = _auto_category(txn.note, user_bucket=bucket)
+        if auto is not None:
+            sub_category = auto[1]
     txn.bucket = bucket
     txn.category = sub_category
     return True
@@ -242,12 +276,21 @@ def ingest_raw_capture(
         category = "Other Income"
         action: Literal["needs_categorization", "auto_filed"] = "auto_filed"
     elif payload.category and payload.category.strip() and payload.category.strip().lower() != "uncategorized":
+        # The user tapped a bucket in the popup: keep it, a confident rule may pick the category inside it.
         bucket, category, _ = _map_bucket_and_category("debit", payload.category)
+        auto = _auto_category(parsed.reason, user_bucket=bucket)
+        if auto is not None:
+            category = auto[1]
         action = "auto_filed"
     else:
-        bucket = "Uncategorized"
-        category = "Uncategorized"
-        action = "needs_categorization"
+        auto = _auto_category(parsed.reason)
+        if auto is not None:
+            bucket, category = auto
+            action = "auto_filed"
+        else:
+            bucket = "Uncategorized"
+            category = "Uncategorized"
+            action = "needs_categorization"
 
     capture_dt = datetime.fromtimestamp(target_ts / 1000.0, tz=timezone.utc)
     txn_date = capture_dt.strftime("%Y-%m-%d")
