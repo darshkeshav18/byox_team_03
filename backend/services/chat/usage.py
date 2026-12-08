@@ -57,11 +57,12 @@ def reserve_slot(
         count_calls = select(func.count()).select_from(ChatUsage).where(
             ChatUsage.kind == FREE_GEMINI_KIND, ChatUsage.created_at > now - timedelta(days=1),
         )
-        rate_limited = db.scalar(count_calls) >= settings.chat_daily_global_limit
+        minute_calls = count_calls.where(ChatUsage.created_at > now - timedelta(minutes=1))
+        rate_limited = db.scalar(count_calls) >= min(10, settings.chat_daily_global_limit) or db.scalar(minute_calls) >= 10
     spent = select(func.coalesce(func.sum(ChatUsage.cost_microusd), 0))
-    daily_cap = settings.chat_daily_cost_microusd if kind == "chat" else settings.embedding_daily_cost_microusd
+    daily_cap = settings.chat_daily_cost_microusd if kind in {"chat", FREE_GEMINI_KIND} else settings.embedding_daily_cost_microusd
     cost_limited = cost > 0 and (
-        db.scalar(spent.where(ChatUsage.kind == kind, ChatUsage.created_at >= midnight.astimezone(timezone.utc))) + cost > daily_cap
+        db.scalar(spent.where(ChatUsage.kind.in_({"chat", FREE_GEMINI_KIND} if kind in {"chat", FREE_GEMINI_KIND} else {kind}), ChatUsage.created_at >= midnight.astimezone(timezone.utc))) + cost > daily_cap
         or db.scalar(spent.where(ChatUsage.created_at >= month.astimezone(timezone.utc))) + cost > settings.ai_monthly_cost_microusd
     )
     if rate_limited or cost_limited:

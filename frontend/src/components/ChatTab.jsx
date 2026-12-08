@@ -12,7 +12,7 @@ const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spe
 const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
 
 export default function ChatTab({
-  isGuest, canChat, chatConsent, chatFreeRouting, chatFailure, onChatConsent,
+  isGuest, canChat, chatConsent, chatFreeRouting, chatTextMode, chatFailure, onChatConsent,
   messages, isTyping, onSendMessage, onSignInClick,
 }) {
   const [draft, setDraft] = useState('');
@@ -63,7 +63,11 @@ export default function ChatTab({
         <div className="chat-guest-wrapper">
           <div className="card chat-guest-card">
             <h3>Enable the assistant on this device</h3>
-            <p>{chatFreeRouting
+            <p>{chatTextMode
+              ? (chatTextMode === 'synthetic'
+                ? 'This is a synthetic test account. Gemini may receive redacted questions, recent messages, and up to three short search excerpts. Google may use these test requests to improve its services.'
+                : 'Under the configured paid Gemini terms, Gemini may receive redacted questions, recent messages, and up to three short search excerpts.')
+              : chatFreeRouting
               ? 'MoneyWise processes your questions and ledger data on its own backend. It may ask Gemini to classify a generic task, such as comparing spending. Google may use those generic requests to improve its services.'
               : 'Google processes your question and may receive a few redacted excerpts from your own ledger. Google keeps a copy for a limited period under its standard retention terms.'}</p>
             <label><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} /> I am 18 or older</label>

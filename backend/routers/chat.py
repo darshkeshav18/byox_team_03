@@ -15,7 +15,7 @@ from backend.models import ChatConsent, ChatUsage, User
 from backend.routers.user_data import get_user_data
 from backend.security import ApiError, get_current_user
 from backend.services.chat.chat_logic import TOOLS, redact
-from backend.services.chat.demo import demo_reply
+from backend.services.chat.demo import UNKNOWN_REPLY, demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
 from backend.services.chat.help_content import search_help
 from backend.services.chat.llm.base import LLMResponse
@@ -23,8 +23,11 @@ from backend.services.chat.llm.factory import get_provider
 from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
 from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
+from backend.services.chat.llm.text_gemini import (
+    QUOTA_NOTE, outbound_text, route_question, verified_reply, word_answer, wording_formats,
+)
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
-from backend.services.chat_access import can_use_chat, consent_matches_mode, uses_free_routing
+from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -43,6 +46,7 @@ class ChatRequest(BaseModel):
 class ConsentRequest(BaseModel):
     adult: StrictBool
     accepted: StrictBool
+    textMode: Literal["", "synthetic", "paid"] = ""
 
 
 class SearchIndexRequest(BaseModel):
@@ -70,11 +74,14 @@ def grant_consent(
     if not payload.adult or not payload.accepted:
         raise ApiError(400, "Confirm you are 18 or older and agree to AI processing")
     settings = get_settings()
-    receipt = f"f-{uuid4().hex[:30]}" if uses_free_routing(settings) else uuid4().hex
+    if payload.textMode != chat_text_mode(user, settings):
+        raise ApiError(409, "Refresh MoneyWise to review the current AI consent")
+    prefix = consent_prefix(user, settings) if uses_free_routing(settings) else ""
+    receipt = prefix + uuid4().hex[:32 - len(prefix)]
     owner_id = user.id
     lock_search_owner(db, owner_id)
     consent = db.get(ChatConsent, owner_id)
-    if consent is None or not consent_matches_mode(consent.receipt, settings):
+    if consent is None or not consent_matches_mode(consent.receipt, settings, user):
         if consent is None:
             consent = ChatConsent(user_id=owner_id, receipt=receipt)
             db.add(consent)
@@ -85,7 +92,7 @@ def grant_consent(
         except IntegrityError:
             db.rollback()
             consent = db.get(ChatConsent, owner_id)
-            if consent is None or not consent_matches_mode(consent.receipt, settings):
+            if consent is None or not consent_matches_mode(consent.receipt, settings, user):
                 raise ApiError(409, "Your consent changed. Please try again") from None
     return {"receipt": consent.receipt}
 
@@ -101,9 +108,11 @@ def revoke_consent(user: User = Depends(get_current_user), db: Session = Depends
     return {"revoked": True}
 
 
-def _require_search_consent(db: Session, owner_id: int, receipt: str) -> None:
-    consent = db.get(ChatConsent, owner_id)
-    if not uses_free_routing(get_settings()) or not receipt.startswith("f-") or consent is None or consent.receipt != receipt:
+def _require_search_consent(db: Session, user: User, receipt: str) -> None:
+    settings = get_settings()
+    consent = db.get(ChatConsent, user.id)
+    if (not uses_free_routing(settings) or consent is None or consent.receipt != receipt
+            or not consent_matches_mode(receipt, settings, user)):
         raise ApiError(403, "Confirm your consent before searching MoneyWise")
 
 
@@ -113,7 +122,7 @@ def index_search_documents(
     user: User = Depends(require_chat_access),
     db: Session = Depends(get_db),
 ):
-    _require_search_consent(db, user.id, payload.consentReceipt)
+    _require_search_consent(db, user, payload.consentReceipt)
     return reconcile_batch(db, user.id, payload.consentReceipt)
 
 
@@ -123,7 +132,7 @@ def get_search_results(
     user: User = Depends(require_chat_access),
     db: Session = Depends(get_db),
 ):
-    _require_search_consent(db, user.id, payload.consentReceipt)
+    _require_search_consent(db, user, payload.consentReceipt)
     matches = search_help(payload.query) if payload.corpus == "help" else search_ledger(
         db, user.id, payload.consentReceipt, payload.query,
     )
@@ -163,6 +172,46 @@ def _route_free_chat(
     return local_answer
 
 
+def _call_text(db, user_id, receipt, mode, deadline, operation):
+    settings = get_settings()
+    db.expire_all()
+    user = db.get(User, user_id)
+    if user is None or not can_use_chat(user) or chat_text_mode(user, settings) != mode:
+        return None, False
+    if deadline - monotonic() < 0.5:
+        return None, False
+    try:
+        call_id = reserve_slot(
+            db, user_id, settings, kind=FREE_GEMINI_KIND, receipt=receipt,
+            cost=(MAX_CHAT_COST + 2) // 3 if mode == "paid" else 0,
+        )
+    except ApiError as error:
+        return None, error.status_code == 429
+    except OperationalError:
+        db.rollback()
+        return None, False
+    call = db.get(ChatUsage, call_id)
+    user = db.get(User, user_id)
+    settings = get_settings()
+    consent = db.get(ChatConsent, user_id)
+    remaining = min(3.0, deadline - monotonic() - 0.25)
+    if (remaining <= 0 or user is None or not can_use_chat(user)
+            or chat_text_mode(user, settings) != mode or consent is None or consent.receipt != receipt):
+        call.status = "skipped"
+        db.commit()
+        return None, False
+    try:
+        result = operation(settings.gemini_api_key.get_secret_value(), remaining)
+    except ProviderError as error:
+        call.status = "failed"
+        db.commit()
+        return None, isinstance(error, ProviderBusy)
+    in_time = monotonic() < deadline
+    call.status = "ok" if in_time else "failed"
+    db.commit()
+    return (result if in_time else None), False
+
+
 @router.post("/chat")
 def chat(
     payload: ChatRequest,
@@ -172,7 +221,7 @@ def chat(
     deadline = monotonic() + 10
     settings = get_settings()
     consent = db.get(ChatConsent, current_user.id)
-    if consent is None or consent.receipt != payload.consentReceipt or not consent_matches_mode(consent.receipt, settings):
+    if consent is None or consent.receipt != payload.consentReceipt or not consent_matches_mode(consent.receipt, settings, current_user):
         raise ApiError(403, "Confirm your consent before using the AI Assistant")
     message = payload.message.strip()
     if len(payload.message) > 500:
@@ -196,13 +245,27 @@ def chat(
         raise ApiError(503, BUSY_MESSAGE) from None
 
     tools_used = []
+    mode = chat_text_mode(current_user, settings) if free else ""
+    quota_exhausted = False
     try:
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise TimeoutError
         if free:
-            local_answer = demo_reply(redact(message), today, private_search=True)
-            response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
+            history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
+            local_answer = demo_reply(redact(message), today, private_search=True, history=history)
+            response = local_answer
+            if mode and local_answer.text == UNKNOWN_REPLY:
+                routed, quota_exhausted = _call_text(
+                    db, user_id, payload.consentReceipt, mode, deadline,
+                    lambda key, timeout: route_question(key, message, payload.conversation, today, timeout),
+                )
+                if routed and routed.name in {"spending", "budget", "subscriptions", "goals", "help"}:
+                    response = LLMResponse(tool_calls=(routed,))
+                elif routed:
+                    response = LLMResponse(text="Which shop and date range would you like me to check?")
+            elif not mode:
+                response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
             history = [{"role": turn.role, "content": redact(turn.content)} for turn in payload.conversation]
             history.append({"role": "user", "content": redact(message)})
@@ -229,7 +292,25 @@ def chat(
                             arguments[field] = date.fromisoformat(arguments[field])
                 reply = handler(data, today, arguments)
             tools_used.append(request.name)
-        if monotonic() >= deadline:
+            if mode and reply and len(reply) <= 565:
+                snippets = []
+                if request.name == "help":
+                    snippets = [match["answer"][:200] for match in answers[:3]]
+                elif request.name == "merchant_spending":
+                    matches = search_ledger(
+                        db, user_id, payload.consentReceipt, request.arguments["merchant"],
+                    )
+                    snippets = [outbound_text(match["merchant"], 200) for match in matches if match["merchant"]]
+                formats = wording_formats(reply)
+                draft, capped = _call_text(
+                    db, user_id, payload.consentReceipt, mode, deadline,
+                    lambda key, timeout: word_answer(key, message, request.name, snippets, formats, timeout),
+                )
+                quota_exhausted |= capped
+                reply = verified_reply(draft, reply, formats)
+        if quota_exhausted and len(reply) + len(QUOTA_NOTE) <= 600:
+            reply += QUOTA_NOTE
+        if monotonic() >= deadline and not mode:
             raise TimeoutError
         usage = db.get(ChatUsage, usage_id)
         usage.status = "ok"

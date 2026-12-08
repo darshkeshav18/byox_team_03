@@ -125,6 +125,7 @@ export default function App() {
   const [chatTyping, setChatTyping] = useState(false);
   const [chatAccessToken, setChatAccessToken] = useState(null);
   const [chatConsentReceipt, setChatConsentReceipt] = useState(null);
+  const [chatTextMode, setChatTextMode] = useState('');
   const [chatFreeRouting, setChatFreeRouting] = useState(false);
   const [chatFailure, setChatFailure] = useState(null);
   const chatSendingRef = useRef(false);
@@ -341,6 +342,7 @@ export default function App() {
       if (generation !== financeSaveGeneration.current || activeToken !== getStoredToken()) return;
       setChatAccessToken(data.capabilities?.chat === true ? activeToken : null);
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatTextMode(data.capabilities?.chatTextMode || '');
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
@@ -413,6 +415,7 @@ export default function App() {
       if (getStoredToken() !== res.access_token) return;
       setChatAccessToken(data.capabilities?.chat === true ? res.access_token : null);
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatTextMode(data.capabilities?.chatTextMode || '');
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
@@ -792,7 +795,7 @@ export default function App() {
 
   const handleChatConsent = async (accepted) => {
     try {
-      const result = await updateChatConsent(token, accepted);
+      const result = await updateChatConsent(token, accepted, chatTextMode);
       if (getStoredToken() !== token) return;
       if (accepted) {
         localStorage.setItem(consentKey, result.receipt);
@@ -1201,6 +1204,7 @@ export default function App() {
               canChat={canChat}
               chatConsent={chatConsent}
               chatFreeRouting={chatFreeRouting}
+              chatTextMode={chatTextMode}
               chatFailure={chatFailure}
               onChatConsent={handleChatConsent}
               messages={chatMessages}

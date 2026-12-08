@@ -83,10 +83,10 @@ export function requestChat(token, message, conversation, consentReceipt) {
   }, token);
 }
 
-export function updateChatConsent(token, accepted) {
+export function updateChatConsent(token, accepted, textMode = '') {
   return requestJson('/api/chat/consent', accepted ? {
     method: 'PUT',
-    body: JSON.stringify({ adult: true, accepted: true }),
+    body: JSON.stringify({ adult: true, accepted: true, textMode }),
   } : { method: 'DELETE' }, token);
 }
 

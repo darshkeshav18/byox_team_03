@@ -24,6 +24,8 @@
 - **Web App:** [byox-team-03.vercel.app](https://byox-team-03.vercel.app/) *(supports offline **Guest Mode** for instant exploration without creating an account)*
 - **Android APK:** [Latest GitHub Releases](https://github.com/darshkeshav18/byox_team_03/releases)
 
+The website and the Android companion share the same live app. Sign in to sync captured payments. The **AI Assistant** currently answers questions for approved admins after consent. Signed-in non-admins see the preview, and guests see a sign-in prompt.
+
 ---
 
 ## Install the Android App
@@ -32,6 +34,8 @@
 2. Tap the downloaded APK and allow **Install unknown apps** for your browser or file manager when prompted.
 3. Open **MoneyWise** and sign in with your account (it connects directly to the live deployment).
 4. Grant the requested companion permissions when prompted: **Notification Access** (to detect bank app alerts), **Display over other apps** (for the instant `"₹<amount> spent"` categorization overlay), and **SMS** / **Notifications** (for bank SMS capture and threshold alerts).
+
+Android requires a matching signing certificate to install over an existing copy. If an update is rejected, confirm your offline captures have synced before considering a reinstall.
 
 > **Google Play Protect ("Unknown app" prompt):** Because this APK is distributed via GitHub Releases rather than the Play Store, Play Protect may show an *Unverified/Unknown app* prompt during install. Tap **More details** → **Install anyway** to continue (only install builds directly from your trusted GitHub repository).
 
@@ -85,6 +89,9 @@
 - **Custom 50/30/20 Engine:** Auto-balancing *Needs / Wants / Savings* sliders tailored to your profession profile (*Salaried, Freelancer, Business Owner, Student, or Others*), plus real-time daily spending allowance recommendations.
 - **Smart Threshold Alerts:** In-app warning banners, toast notifications, and native notification hooks across `30%–100%` bucket usage thresholds and upcoming subscription renewals.
 - **Transactions & Uncategorized Resolver:** Full ledger with filtering by transaction type, bucket, and category, custom subcategories, recurring expense toggles, balance masking, and quick-classification of auto-captured transactions.
+- **Automatic categorization** applies confident rules to captured bank SMS and notification payments. Unclear captures are saved for review. A user-selected category takes priority, and **Remember for future payments** lets signed-in users save merchant-specific choices.
+- **AI Assistant** covers spending, remaining budget and pace, subscriptions, goals, same-days comparisons, and in-app help. It can ask for a budget or carry one through a related follow-up. Merchant totals are available for reliably labelled, indexed payments. MoneyWise calculates figures from the signed-in account's data.
+- **Chat limits** default to 30 messages per rolling minute and 30 per IST day for each account. Gemini calls use a separate allowance. The live deployment can use the local classifier and calculations with Gemini disabled.
 - **Subscriptions Tracker:** Tracks OTT and recurring bills (`Netflix`, `Spotify`, `Prime Video`, etc.), merges recurring ledger items, flags forgotten subscriptions (`> 30` days), and alerts before due dates.
 - **Savings Goals & Investments:** Split-linked savings goals with ETA calculations and contribution injections, plus `Chart.js` asset allocation tracking across canonical asset classes and 12% CAGR 5-year projections.
 - **Spend Analytics:** Interactive `Chart.js` visualizations comparing actual vs. target allocation, subcategory spending, 3-month MoM trends, top 3 categories, and food-delivery metrics.
@@ -229,7 +236,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `POST` | `/api/auth/register` | Public | Create user account (Argon2id hash) and return JWT |
 | `POST` | `/api/auth/login` | Public | Verify credentials and return JWT |
 | `GET` | `/api/user/data` | Bearer JWT | Fetch user profile, transactions, investments, subscriptions, goals, and preferences |
-| `POST` | `/api/user/data` | Bearer JWT | Sync full client state across relational tables |
+| `POST` | `/api/user/data` | Bearer JWT | Save profile and preferences plus explicit ledger creates, edits, and deletes with row-version checks |
+| `PUT` / `DELETE` | `/api/chat/consent` | Eligible signed-in user | Grant or withdraw AI Assistant consent |
+| `POST` | `/api/chat` | Eligible signed-in user with consent | Answer a read-only MoneyWise question |
 | `POST` | `/api/transaction/add` | Bearer JWT | Add or 5s-dedupe a transaction from web quick-add |
 | `POST` | `/api/ingest` | Bearer JWT | Authoritative Android SMS/notification parser, 2-stage dedupe & `savings_warning` |
 | `GET` | `/api/budgets/summary` | Bearer JWT | Unified `effective_income` 50/30/20 dashboard, audit, and investment metrics |
@@ -273,5 +282,9 @@ MoneyWise supports **two production deployment paths** sharing the same React + 
 - **Required Vercel Environment Variables:** `APP_ENV=production`, `DATABASE_URL` (pooled Neon URL with `sslmode=require`), `JWT_SECRET_KEY` (`>= 32` random chars), `CORS_ORIGINS` (your `https://<vercel-domain>` URL, never `*`), and `ADMIN_USERNAMES` (empty).
 
 ### Publishing the Android APK via GitHub Actions
-- Pushes to `main` touching `android/**` (or manual runs of `.github/workflows/build-apk.yml`) run Android unit tests, build an **HTTPS-only** `app-debug.apk` (`usesCleartextTraffic="false"`), verify the merged manifest, and publish a versioned GitHub Release.
-- Set the GitHub repository **Variable** *(not Secret)* **`MONEYWISE_URL`** under **Settings → Secrets and variables → Actions → Variables** to your live HTTPS web URL (e.g., `https://your-app.vercel.app`) before running the workflow.
+
+1. Review and merge the app changes into `main`. In Vercel, check that the production deployment is **Ready** and serves the merged commit. Before publishing the APK, verify chat as an admin and test a fresh supported bank capture on a phone. Automatic categorization uses the captured data, and remembered merchant preferences require Alembic revision `0005_merchant_preferences`.
+2. Check the GitHub Actions repository variable `MONEYWISE_URL` under **Settings → Secrets and variables → Actions → Variables**. It supplies the HTTPS dashboard and capture API URL baked into the APK. Use the live production origin, such as `https://byox-team-03.vercel.app`.
+3. Open **Actions → Build Android APK → Run workflow**, select `main`, and start the build. The workflow also runs automatically when a push to `main` touches Android files or the shared bank parser fixture. It runs Android unit tests, builds the HTTPS-only `app-debug.apk`, and publishes it under a tag containing the date, commit, and run number. [Workflow](.github/workflows/build-apk.yml)
+4. Check **Releases** for the APK and verify that the tag points to the tested commit. Update the release title and notes to describe the features, access rules, and install steps. The tag identifies a source snapshot. The APK's displayed Android version comes from Gradle.
+5. Download the release APK on a phone, install it, and sign in. The WebView loads the live Vercel app, so later server and web updates at that URL appear in an existing compatible APK.

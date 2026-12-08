@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from math import ceil
 
 from backend.services.budget_503020 import compute_dashboard_summary
+from backend.services.chat.intents import BUCKET_QUESTION
 from backend.services.constants import CATEGORIES_MAPPING
 from backend.services.subscriptions import merge_subscriptions
 
@@ -45,7 +46,7 @@ def spending(expenses, start, end, categories=()):
         "has_history": bool(period), "count": len(matching),
         "total": round(sum(row["amount"] for row in matching), 2),
         "uncategorized": round(sum(row["amount"] for row in debits if row["category"] == "Uncategorized" or row["bucket"] == "Uncategorized"), 2),
-        "ranking": by_category.most_common(3),
+        "ranking": by_category.most_common(),
     }
 
 
@@ -74,7 +75,10 @@ def spending_answer(data, today, args):
         change = f"{delta / previous['total']:+.0%}" if previous["total"] else "percentage unavailable because the earlier total was zero"
         return f"{dates}: {rupees(result['total'])}. {earlier}: {rupees(previous['total'])}. Change: {rupees(delta)} ({change})."
     if args.get("top") and result["ranking"]:
-        label, amount = result["ranking"][0]
+        ranking = Counter()
+        for category, amount in result["ranking"]:
+            ranking["Food" if category in FOOD else category] += amount
+        label, amount = ranking.most_common(1)[0]
         return f"Your biggest spending category for {dates} was {safe_label(label)} at {rupees(amount)}."
     note = f" {rupees(result['uncategorized'])} was uncategorized, so category totals may be incomplete." if result["uncategorized"] else ""
     if args.get("recipe"):
@@ -88,6 +92,8 @@ def spending_answer(data, today, args):
 def budget_answer(data, today, args):
     if data["profile"] is None:
         return "You haven't set up a budget. Open Settings → Modify Budget Parameters → Save Split Allocations."
+    if args.get("remaining_first") and not args.get("bucket"):
+        return BUCKET_QUESTION
     summary = compute_dashboard_summary(data["profile"], data["expenses"], today)
     elapsed = today.day / monthrange(today.year, today.month)[1]
     lines = []
@@ -98,6 +104,8 @@ def budget_answer(data, today, args):
         usage = spent / limit if limit > 0 else None
         pace = "no percentage with a zero limit" if usage is None else f"{usage:.0%} used, " + ("ahead of pace" if usage > elapsed else "on track")
         status = f"{rupees(-left)} over" if left < 0 else f"{rupees(left)} left"
+        if args.get("remaining_first"):
+            return f"{rupees(left) if left >= 0 else rupees(-left)} {'left in' if left >= 0 else 'over'} your {bucket} budget this month ({pace})."
         lines.append(f"{bucket}: {rupees(spent)} spent of {rupees(limit)}, {status} ({pace}).")
     return f"{today:%B %Y}, {elapsed:.0%} of the month elapsed. " + " ".join(lines)
 

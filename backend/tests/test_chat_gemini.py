@@ -43,7 +43,7 @@ def test_public_chat_requires_consent_and_sends_only_redacted_question(
     other = register(client, "another_account")
     message = {"message": "Show spending. My account 1234567890 and test@example.test"}
     assert client.get("/api/user/data", headers=headers).json()["capabilities"] == {
-        "chat": True, "chatConsentReceipt": None, "chatFreeRouting": False,
+        "chat": True, "chatConsentReceipt": None, "chatFreeRouting": False, "chatTextMode": "",
     }
     assert client.post("/api/chat", headers=headers, json=message).status_code == 403
     assert client.put("/api/chat/consent", headers=headers, json={"adult": False, "accepted": True}).status_code == 400

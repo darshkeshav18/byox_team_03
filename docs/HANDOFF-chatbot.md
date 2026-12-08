@@ -1,15 +1,60 @@
 # MoneyWise chatbot handoff
 
-- Branch: `chatbot-backend`, with `origin/main` integrated at `6c8cf7c`.
-- Last implementation commit: `774e788` (chat retrieval and automatic catch-up). Run `git rev-parse HEAD` for the current tip.
-- Latest Alembic revision: `0004_chat_keyword_search`, after `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Check origin again before adding a migration.
+- Branch: `codex/chatbot-stage-2`, with `origin/main` integrated through `aca866a`.
+- Last chatbot implementation commit: `653b9b8`. Run `git rev-parse HEAD` for the current tip.
+- Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
+
+## Stage 2 review
+
+The owner confirmed Stage 1 was deployed and checked. Workstream B merged separately. Its merchant-preference revision follows the existing chat revision. The current production database head after Workstream B was not verified.
+
+The guarded text path uses `LLM_PROVIDER=gemini_free`. For an unpaid synthetic environment only, use `GEMINI_FREE_TIER_CONFIRMED=true`, `GEMINI_PAID_SERVICE_CONFIRMED=false`, `CHAT_TEXT_ALLOWLIST=sammie_b`, `CHAT_PUBLIC_ENABLED=false`, and `EMBEDDINGS_ENABLED=false`. Set the key privately in the environment. The listed user must be an admin with synthetic data and must accept the updated consent. Old consent cannot grant text sharing. Paid confirmation is an owner attestation and stays off until billing and instructor approval.
+
+For a disposable local evaluation with separate seeded data, run this in WSL from the repo root. The script does not use the production account or database. It runs ten synthetic scenarios.
+
+```bash
+(
+  set +x
+  read -r -s -p 'Free-tier Gemini key: ' GEMINI_API_KEY
+  printf '\n'
+  export GEMINI_API_KEY
+  .venv/wsl/bin/python -m backend.chat_demo --evaluate-gemini
+)
+```
+
+The owner reported Gemini 3.5 Flash-Lite limits of 15 RPM, 250,000 TPM and 500 RPD. The app reserves each call and caps the shared Gemini budget at 10 calls per rolling day. The local suite passed 224 pytest tests, with two PostgreSQL-only cases skipped. All 42 Vitest tests passed. The build passed with a bundle-size warning. Live Gemini evaluation and owner review remain before rollout. No merge or deployment was performed.
+
+## Budget follow-up retest
+
+Restart the local demo from this branch. Sign in as the seeded `moneywise_demo` admin. Ask “Tell me about my spending”, “tell me about my budget”, “how much money can i spend this month?”, then “no how much money left to spend this month??”. The last two prompts ask which budget to check. Reply “Wants”. The answer starts with “₹8,500 left in your Wants budget this month”. Ask “And how much money do I have left to spend?” to check that a clearly selected bucket carries into the next turn.
+
+Latest verification: 269 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The ten synthetic scenarios passed with mocked Gemini. The backend reported `0005_merchant_preferences` as the only Alembic head. The new chat limit was tested at requests 30 and 31. Live Gemini remains an owner check.
+
+The Stage 2 PR targets `main`, which already includes Workstream B's capture, categorization, and merchant reference fix. The owner reviews and merges. Before the combined release, confirm that Vercel serves the merged commit and that production Neon is at `0005_merchant_preferences` for remembered merchant categories. Follow the Android release steps in [README.md](../README.md) after the web and device smoke tests.
+
+### Intent classification demo
+
+Ask “Do I have any headroom left in my budget?” and reply “Wants”. The demo returns ₹8,500 left. Say “Actually, Needs?” to switch to ₹15,000 left, or “Aur kitna paisa bacha?” to carry that bucket forward. To see a topic change, ask “What bills am I still paying every month?” The demo reports ₹318. In a separate sequence, ask “How much did Example Cafe cost me this month?” and “Actually, yesterday?” to correct the period while retaining the merchant. Let the index catch up first. The demo allows 30 messages per rolling minute and 30 per account per IST day. Gemini calls have a separate shared allowance.
+
+The normal browser demo runs with Gemini off. To test the optional hosted classifier in the browser with the same disposable synthetic ledger, use the silent environment-key block above and replace the final command with `.venv/wsl/bin/python -m backend.chat_demo --gemini-browser --port 8773`. Open localhost on that port, use the seeded admin and accept the synthetic consent. A prompt such as “What keeps coming out automatically?” exercises the hosted fallback. The key stays in the shell, and only the seeded synthetic account is allowlisted.
+
+| PRD area | Local verification |
+|---|---|
+| Spending, TC-01–04 | Food totals, Food as a combined top category, exact indexed merchant matching, and no history. TC-03 requires a reliable merchant label. |
+| Budget, subscriptions, and goals, TC-06–16 | Calculations, budget pace, missing setup, unused subscriptions, goal ETA and clarification. The exact budget correction exchange is covered through the signed-in chat API with Gemini off. |
+| Comparisons and help, TC-17–21 | Same-days periods and missing baseline. Approved Settings and Monthly Audit paths were exercised through chat. |
+| Clarification, language, and accuracy, TC-23–25 | Current month default, a ₹6,200 Hinglish fixture and five identical answers on fixed data. Arbitrary paraphrases and full conversational memory are outside this verification. |
+| Deferred | TC-05 and TC-22, pending product decisions about pricing and plans. |
+| Edge cases | Local tests cover off-topic and sensitive prompts, payment and edit refusals, missing data, quote injection, account isolation, and provider fallback. Browser offline and retry presentation (EC-25 and EC-26) still need a manual UI check. EC-18 refuses disclosure without returning account digits. |
+
+The routing regression suite exercises the literal wording of all 23 in-scope TC cases with Gemini off. Separate fixtures assert amounts and other answer details. The TC-03 API test uses “How much did I spend on Swiggy?” and verifies the current-month default and exclusion of another account's matching rows. Live Gemini and unseen paraphrases still need their own evaluation.
 
 ## Done
 
 - Admin-only chat endpoint and capability, with database authorization on every request.
 - Keyless fake provider, database-backed usage reservations, and read-only spending, budget, subscription, comparison, and goal answers.
 - Admin UI with device consent and retry feedback, plus the existing guest card and non-admin preview.
-- The ledger-save fix is merged. The chatbot rollout still needs the owner's migration, merge, and smoke checks. The owner confirmed that the old chat revision was unapplied and approved the new order.
+- The ledger-save fix and the initial admin-only chatbot are merged. The owner completed the initial rollout. The owner confirmed that the old chat revision was unapplied and approved the new order.
 - Stage 2a/2b add the public rollout switch, 18+ consent and revocation, atomic usage reservations, and a free Gemini Flash-Lite route that accepts only fixed generic labels. The paid Gemini and embedding adapters and the fakes remain available. Tests use mocked Gemini payloads and isolated SQLite.
 - Stage 2c adds consent-bound ledger keyword search, a 50-row reconciliation endpoint, and versioned approved help. SQLite and disposable PostgreSQL 16 passed lifecycle and cross-account isolation tests. Full suite: 79 pytest tests, 23 Vitest tests, and frontend build.
 - Free-mode chat now uses approved help and exact merchant totals across all current indexed matches. Signed-in consenting browsers reconcile the index while visible and online. Full suite: 81 pytest tests including local PostgreSQL, 26 Vitest tests, and a successful frontend build.
@@ -48,7 +93,7 @@ The launcher binds to localhost, builds a temporary SQLite database, applies the
 
 The demo also includes subscription and savings-goal data. Ask “Show my recurring payments” or “When will I reach my Emergency Fund goal at this pace?” The free-tier path understands supported phrases through MoneyWise's own router. It uses Gemini only for generic task labels when a verified free-tier key is configured.
 
-## Release order
+## Release order used for Stage 1
 
 1. In Neon, verify that the production branch has a restorable backup or restore point. Record the branch, database, and restore time in IST. In Vercel, record the current production deployment and commit so you can roll back to them. Pause if the backup or restore point is unavailable.
 2. In WSL, run this block yourself. In Neon, select the production branch and database, turn connection pooling off in the connection dialog, and paste the direct connection URL at the silent prompt. Check that the first output says `0002_ledger_save` before typing `upgrade`. Check that the final output says `0004_chat_keyword_search (head)` before continuing. If either check differs or a command fails, stop and retain the output with credentials removed.
