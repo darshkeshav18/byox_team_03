@@ -93,6 +93,18 @@ Never edit their file. Do not create any other agent-context file.
     `handleDeleteExpense` that calls `commitFinanceData({ nextExpenses })`, and the prop
     `onApplySuggestedCategory={handleApplySuggestedCategory}` on `<ExpensesTab>`.
 
+- Auto-categorization goal (approved 2026-12-08). No migration, no new table, no shared files:
+  1. A new payment is categorized automatically when a rule is confident; the user does not press Confirm.
+  2. A payment is always saved; no confident rule = Uncategorized. A bucket tapped in the popup, before
+     or after upload, is kept and a rule may only pick the category inside it.
+  3. The user changes a category through the existing edit flow; a saved user choice always wins.
+  4. Categories and edits persist; `ledger_id` stays the same.
+  - Threshold approved: auto-apply at confidence >= 0.85 (exact known brands, 0.9). Run-together names
+    (0.75) and generic words (0.6) are only suggested.
+  - Phases: 1 auto-categorize at capture; 2 "Auto" tag worked out on the server from `raw_text`, nothing
+    stored; 3 persistence and end-to-end test. One phase at a time, report and wait.
+  - Follow-up, not to be built yet: migration `0005` storing each original prediction for accuracy tracking.
+
 Still open (do not assume answers):
 1. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
 2. Banks and CSV / Excel layouts first, with anonymized samples.
@@ -136,7 +148,19 @@ Still open (do not assume answers):
     `onParsed`, so the bank is not marked as linked. The card that opens it in `OnboardingScreen.jsx` was
     reworded (owner approved) to "Statement import is coming soon. Nothing can be imported yet."
     with a "Coming soon" badge; only those two lines of text changed.
-  - Phase 1A is complete. Nothing else may start until the owner approves it.
+  - Phase 1A is complete.
+- Auto-categorization work (approved 2026-12-08, see section 4):
+  - Phase 1 DONE: `backend/routers/ingest.py` runs the rules when a capture is stored.
+    `backend/services/categorizer/auto.py` holds `AUTO_APPLY_MIN_CONFIDENCE = 0.85` and
+    `confident_category()`. No tap + confident rule = that bucket and category (`action` is
+    `auto_filed`); otherwise Uncategorized as before. Tap with the upload = tapped bucket kept, rule may
+    pick the category inside it. Tap arriving later (`_apply_late_category`) = applied when the row is
+    still Uncategorized, or when `row_version` is still 1 (nobody touched the row since capture) and the
+    tapped bucket differs; a tapped or edited row is never changed. Any categorizer error is caught
+    (`_auto_category`), only the error type is logged, and the capture is saved as before.
+    Tests: `backend/tests/test_ingest_auto_categorization.py`.
+  - Phase 2 NEXT (needs the owner's OK): "Auto" tag in the ledger, from `routers/categorization.py`.
+  - Phase 3: persistence and end-to-end test, plus a local hand check.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
   category" on confirm or change. Capture must never fail because of categorization.
