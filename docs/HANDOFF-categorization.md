@@ -216,6 +216,10 @@ Still open (do not assume answers):
     Hand check done locally on a throwaway database.
   - Not built: a screen to list or forget remembered merchants; the checkbox in the "Categorize
     Ignored Transaction" window (it only picks a bucket and is wired through `App.jsx`).
+  - MERGED TO `main` on 2026-12-08 (`c0cc908`, a normal `--no-ff` merge, at the owner's request). The
+    live site was checked without signing in: the new routes answer and the new ledger code is in the
+    served bundle. Not yet checked: a signed-in session on the live site, a real phone capture, and
+    the real database. Migration `0005` still has to be run by the owner (section 3).
   - Nothing else may start until the owner approves it.
   - Follow-up, NOT built (needs `chatbot-backend` merged first, then the owner's OK): migration `0005`
     storing each original prediction, its source and confidence, linked by `ledger_id`. It would let
