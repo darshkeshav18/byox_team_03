@@ -1,7 +1,5 @@
 """Owner-run evaluation for the disposable, seeded chat demo."""
 
-from time import sleep
-
 from fastapi.testclient import TestClient
 
 CASES = (
@@ -31,10 +29,7 @@ def evaluate(app):
         indexed = client.post("/api/chat/search/index", headers=headers, json={"consentReceipt": receipt})
         indexed.raise_for_status()
         passed = True
-        for index, (question, tool, expected) in enumerate(CASES):
-            if index == 5:
-                # The application admits five chat requests per account per rolling minute.
-                sleep(61)
+        for question, tool, expected in CASES:
             response = client.post("/api/chat", headers=headers, json={"message": question, "consentReceipt": receipt})
             response.raise_for_status()
             data = response.json()

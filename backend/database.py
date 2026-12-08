@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     ai_monthly_cost_microusd: int = Field(default=15_000_000, gt=0)
     chat_daily_user_limit: int = Field(default=30, gt=0)
     chat_daily_global_limit: int = Field(default=10, gt=0)
-    chat_minute_user_limit: int = Field(default=5, gt=0)
+    chat_minute_user_limit: int = Field(default=30, gt=0)
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(

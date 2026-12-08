@@ -87,3 +87,20 @@ def test_atomic_chat_quota(client_and_db):
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         assert sum(executor.map(attempt, range(4))) == 1
+
+def test_default_chat_minute_limit_allows_thirty_requests(client_and_db, monkeypatch):
+    monkeypatch.delenv("CHAT_MINUTE_USER_LIMIT", raising=False)
+    client, sessions = client_and_db
+    register(client, "minute_limit")
+    # Keep the daily limits out of the way so the 31st request tests the minute cap.
+    settings = Settings(_env_file=None, chat_daily_user_limit=100)
+    with sessions() as db:
+        user_id = db.query(User).filter_by(username_lower="minute_limit").one().id
+        for _ in range(30):
+            reserve_slot(db, user_id, settings, apply_global_chat_limit=False)
+        try:
+            reserve_slot(db, user_id, settings, apply_global_chat_limit=False)
+        except ApiError as error:
+            assert error.status_code == 429
+        else:
+            raise AssertionError("The 31st request should exceed the rolling minute cap")

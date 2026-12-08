@@ -38,7 +38,7 @@ def main() -> None:
             "GEMINI_API_KEY": demo_key,
             "CHAT_TEXT_ALLOWLIST": "moneywise_demo" if demo_key else "",
             "CHAT_DAILY_GLOBAL_LIMIT": "10",
-            "CHAT_MINUTE_USER_LIMIT": "5",
+            "CHAT_MINUTE_USER_LIMIT": "30",
             "GEMINI_FREE_TIER_CONFIRMED": "true" if demo_key else "false",
             "GEMINI_PAID_SERVICE_CONFIRMED": "false",
             "EMBEDDINGS_ENABLED": "false",
