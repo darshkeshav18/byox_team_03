@@ -25,6 +25,27 @@
 - The UTC capture date limitation remains tracked in `docs/DECISIONS.md`.
 - Deployment and merge are owner actions. Provider evaluation uses synthetic data only.
 
+## Open the working local demo
+
+Build the frontend from the repository root. Force a same-origin API URL so this browser only talks to the local backend.
+
+```powershell
+$env:VITE_API_BASE_URL = '/'
+npm.cmd --prefix frontend run build
+wsl.exe -d Ubuntu
+```
+
+In Ubuntu, use the existing WSL virtual environment.
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+.venv/wsl/bin/python -m backend.chat_demo
+```
+
+Open http://localhost:8765/ and sign in to the disposable account printed in the terminal. Open **AI Assistant**, complete the consent prompt, then ask “How much did I spend at Example Cafe this month?” The seeded answer is ₹500 across two payments. “Compare my spending at Example Cafe this month and last month” uses a synthetic ₹300 prior-month total. “Can I export to Excel?” uses approved help.
+
+The launcher binds to localhost, builds a temporary SQLite database, applies the current migrations only there, and clears the database when the server exits normally. Every launch gets a fresh demo account, ledger, and JWT signing key. The demo uses free-mode local answers with hosted calls disabled. No Google key or billing is needed. Signed-in Vercel and physical APK verification remain owner-run rollout checks.
+
 ## Verification commands
 
 Run from the repository root. The pytest migration test creates its own temporary SQLite database. There is no need to run Alembic against a real database.
