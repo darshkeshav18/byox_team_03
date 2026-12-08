@@ -10,7 +10,6 @@ from backend.services.chat.llm.gemini import CHAT_MODEL
 from backend.services.chat.llm.base import ToolCall
 
 ROUTES = {"spending", "budget", "subscriptions", "goals", "help", "merchant_spending"}
-UNKNOWN_REPLY = "I didn't understand that. You can ask about spending, budgets, subscriptions, or savings goals."
 QUOTA_NOTE = " AI wording is temporarily unavailable."
 # Restrict model-authored language to reviewed, non-factual introductions.
 INTRODUCTIONS = ("", "Here’s what I found. ", "Here’s what MoneyWise shows. ")

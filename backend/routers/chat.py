@@ -15,7 +15,7 @@ from backend.models import ChatConsent, ChatUsage, User
 from backend.routers.user_data import get_user_data
 from backend.security import ApiError, get_current_user
 from backend.services.chat.chat_logic import TOOLS, redact
-from backend.services.chat.demo import demo_reply
+from backend.services.chat.demo import UNKNOWN_REPLY, demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
 from backend.services.chat.help_content import search_help
 from backend.services.chat.llm.base import LLMResponse
@@ -24,7 +24,7 @@ from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
 from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
 from backend.services.chat.llm.text_gemini import (
-    QUOTA_NOTE, UNKNOWN_REPLY, outbound_text, route_question, verified_reply, word_answer, wording_formats,
+    QUOTA_NOTE, outbound_text, route_question, verified_reply, word_answer, wording_formats,
 )
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
 from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing
@@ -227,7 +227,7 @@ def chat(
     if len(payload.message) > 500:
         raise ApiError(400, "Use 500 characters or fewer")
     if not any(character.isalnum() for character in message):
-        return {"reply": UNKNOWN_REPLY, "toolsUsed": []}
+        return {"reply": "What would you like to know about your MoneyWise finances?", "toolsUsed": []}
     today = datetime.now(IST).date()
     free = uses_free_routing(settings)
     provider = None if free else get_provider(settings, lambda messages: demo_reply(messages[-1]["content"], today))
@@ -252,7 +252,10 @@ def chat(
         if remaining <= 0:
             raise TimeoutError
         if free:
-            local_answer = demo_reply(redact(message), today, private_search=True)
+            previous_question = next((redact(turn.content) for turn in reversed(payload.conversation)
+                                      if turn.role == "user"), "")
+            local_answer = demo_reply(redact(message), today, private_search=True,
+                                      previous_question=previous_question)
             response = local_answer
             if mode and local_answer.text == UNKNOWN_REPLY:
                 routed, quota_exhausted = _call_text(

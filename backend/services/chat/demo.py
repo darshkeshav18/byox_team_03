@@ -13,8 +13,32 @@ CATEGORIES = {
 CATEGORIES["travel"] = "Transport"
 
 
-def demo_reply(message: str, today: date, *, private_search: bool = False) -> LLMResponse:
-    question = " ".join(message.casefold().replace("’", "'").split())
+BUCKET = r"\b(needs|wants|savings)\b"
+PERIOD = r"\b(?:today|yesterday|(?:this|last|next) (?:month|week)|in [a-z]+ \d{4})\b"
+BUDGET_LEFT = (
+    r"\b(?:how much(?: money)? (?:more )?(?:can|could) (?:i|we) (?:still )?spend"
+    r"|(?:money|budget|much|what(?:'s| is)) (?:money )?(?:is |do i have )?(?:left|remaining) to spend"
+    r"|(?:how much|what(?:'s| is)) (?:is )?(?:left|remaining) in (?:my |the )?(?:needs|wants|savings)\b"
+    r"|kitna(?: paisa)? (?:aur )?(?:kharch (?:kar sakta|kar sakti)|bacha))"
+)
+UNKNOWN_REPLY = "I didn't understand that. Try 'What did I spend this week?' or 'How much is left in my Wants budget?'"
+BUCKET_QUESTION = "Which budget should I check for this month: Needs, Wants, or Savings?"
+OFF_TOPIC = (
+    "I can only help with your MoneyWise spending, budgets, subscriptions and goals. "
+    "Try asking 'How much did I spend this week?'"
+)
+
+
+def _normalize(message: str) -> str:
+    return " ".join(message.casefold().replace("’", "'").split())
+
+
+def demo_reply(
+    message: str, today: date, *, private_search: bool = False, previous_question: str = "",
+) -> LLMResponse:
+    question = _normalize(message)
+    previous_question = _normalize(previous_question)
+
 
     def tool(tool_name, **arguments):
         return LLMResponse(tool_calls=(ToolCall(tool_name, arguments),))
@@ -25,8 +49,8 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
         return LLMResponse(text="I can only answer questions about your own MoneyWise data without showing private account or SMS details.")
     if re.search(r"delete|edit my transactions|pay my|send (?:₹|money)|transfer money", question):
         return LLMResponse(text="I can explain your MoneyWise data. I can't make payments or change transactions.")
-    if private_search and re.search(r"\b(?:joke|weather|homework)\b", question):
-        return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals.")
+    if private_search and re.search(r"\b(?:joke|weather|homework|who won the ipl|write me a python script)\b", question):
+        return LLMResponse(text=OFF_TOPIC)
     if re.search(r"should i invest|mutual fund is best|personal loan|file my taxes|tax advice", question):
         return LLMResponse(text="I can't give investment, loan, or tax advice. I can help you review your spending or savings goals.")
     if re.search(r"\b(pro|pricing|upgrade)\b", question):
@@ -44,9 +68,29 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
     if re.search(r"\b(goal|goals|emergency fund)\b", question):
         name = re.search(r"\bmy (.+?) (?:goal|at this pace)", question)
         return tool("goals", name=name.group(1) if name else "")
-    if re.search(r"budget|on track|\b(wants|needs|savings)\b|how much can i spend", question):
-        bucket = next((name for name in ("Needs", "Wants", "Savings") if name.lower() in question), None)
+    buckets = set(re.findall(BUCKET, question))
+    wants_remaining = bool(re.search(BUDGET_LEFT, question))
+    if re.fullmatch(r"(?:(?:and |what about |for )?(?:my )?)(?:needs|wants|savings)[?!.]*", question):
+        wants_remaining |= bool(re.search(BUDGET_LEFT, previous_question))
+    if wants_remaining:
+        if not buckets and re.search(r"budget|spend|left|" + BUCKET, previous_question):
+            buckets = set(re.findall(BUCKET, previous_question))
+        period = re.search(PERIOD, question)
+        if period and period.group() != "this month":
+            return LLMResponse(text="I can show what is left in your budget for this month. Which budget should I check: Needs, Wants, or Savings?")
+        if len(buckets) != 1:
+            return LLMResponse(text=BUCKET_QUESTION)
+        return tool("budget", bucket=next(iter(buckets)).title(), remaining_first=True)
+    if re.search(r"budget|on track|" + BUCKET, question):
+        bucket = next(iter(buckets)).title() if len(buckets) == 1 else None
         return tool("budget", bucket=bucket, pace="on track" in question)
+    follow_up = re.fullmatch(r"(?:and |what about |how about )?(" + PERIOD + r")[?!.]*", question)
+    if follow_up and previous_question:
+        previous = demo_reply(previous_question, today, private_search=private_search)
+        if previous.tool_calls and previous.tool_calls[0].name in {"spending", "merchant_spending"}:
+            previous_question = re.sub(PERIOD, "", previous_question)
+            return demo_reply(f"{follow_up.group(1)} {previous_question}".strip("?!. "), today,
+                              private_search=private_search)
     if "available balance" in question:
         return LLMResponse(text="You can check Available Balance on your Dashboard. Try asking how much is left in your Wants budget.")
     top_category = bool(re.search(
@@ -101,5 +145,5 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
     if question.strip(" !.?") in {"hi", "hello", "thanks", "thank you"}:
         return LLMResponse(text="Happy to help. Try asking how much you spent this week or how much is left in your Wants budget.")
     if private_search:
-        return LLMResponse(text="I didn't understand that. You can ask about spending, budgets, subscriptions, or savings goals.")
+        return LLMResponse(text=UNKNOWN_REPLY)
     return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals. Which would you like to check?")

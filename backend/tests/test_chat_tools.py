@@ -39,7 +39,8 @@ def test_spending_prd_examples():
 
 
 def test_budget_prd_examples():
-    assert "₹4,500 left (67% used" in answer("How much is left in my Wants budget?", [entry("2026-12-01", 9000)])
+    reply = answer("How much is left in my Wants budget?", [entry("2026-12-01", 9000)])
+    assert reply.startswith("₹4,500 left in your Wants budget") and "67% used" in reply
     reply = answer("Am I on track this month?", [
         entry("2026-12-01", 9000, "Groceries", "Needs"), entry("2026-12-03", 12150),
     ])
@@ -52,7 +53,7 @@ def test_common_paraphrases_reach_the_finance_tools():
     expenses = [entry("2026-12-12", 6200)]
     assert "biggest spending category" in answer("Which category cost me the most this month?", expenses)
     assert "₹6,200" in answer("Show my expenses this month", expenses)
-    assert "Wants:" in answer("How much can I spend this month?", expenses)
+    assert "Which budget should I check" in answer("How much can I spend this month?", expenses)
     assert "No subscriptions found" in answer("Show my recurring payments")
 
 
@@ -155,10 +156,34 @@ def test_tc13_and_tc16_goal_fixtures():
 
 
 @pytest.mark.parametrize(("question", "expected"), [
-    ("Tell me a joke", "I can help with MoneyWise"),
+    ("Tell me a joke", "I can only help with your MoneyWise"),
     ("Thanks!", "Happy to help"),
     ("Send money to Alex", "can't make payments"),
     ("asdfgh qwert", "I didn't understand that"),
 ])
 def test_stage_two_local_boundaries(question, expected):
     assert expected in demo_reply(question, TODAY, private_search=True).text
+
+
+def test_tc02_biggest_category_groups_food():
+    rows = [
+        entry("2026-12-01", 2200, "Groceries"),
+        entry("2026-12-02", 2000, "Food Delivery"),
+        entry("2026-12-03", 2000, "Dining Out"),
+        entry("2026-12-04", 3100, "Transport"),
+        entry("2026-12-05", 2400, "Shopping"),
+    ]
+    assert "Food at ₹6,200" in answer("What's my biggest category this month?", rows)
+
+
+def test_tc23_tc24_tc25_month_defaults_hinglish_and_repeatability():
+    rows = [entry("2026-12-12", 6200, "Groceries", "Needs")]
+    general = answer("How much did I spend?", rows)
+    assert "01 Dec 2026 to 15 Dec 2026" in general and "₹6,200" in general
+    replies = [answer("Is mahine food pe kitna kharcha hua?", rows) for _ in range(5)]
+    assert len(set(replies)) == 1 and "₹6,200" in replies[0]
+
+
+def test_ec22_no_ledger_history_explains_capture():
+    reply = answer("How much did I spend this month?")
+    assert "No transactions yet" in reply and "Android can capture" in reply
