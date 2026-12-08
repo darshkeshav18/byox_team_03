@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  categoryInfoRequestKey,
+  fetchCategoryInfo,
   fetchCategorySuggestions,
+  isAutoCategorized,
   needsCategory,
   suggestionForRow,
   suggestionRequestKey,
@@ -68,5 +71,59 @@ describe('category suggestions', () => {
     expect(await fetchCategorySuggestions('token')).toEqual({});
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     expect(await fetchCategorySuggestions('token')).toEqual({});
+  });
+});
+
+describe('auto-categorized tag', () => {
+  const autoRow = { ledgerId: B, bucket: 'Needs', category: 'Groceries' };
+  const saved = (extra) => row({ ledgerId: B, bucket: 'Needs', category: 'Groceries', ...extra });
+
+  it('shows only while the row still has the category the app chose', () => {
+    const auto = { [B]: autoRow };
+    expect(isAutoCategorized(saved(), auto)).toBe(true);
+    // The user changed the category or the bucket: the tag goes away at once.
+    expect(isAutoCategorized(saved({ category: 'Rent' }), auto)).toBe(false);
+    expect(isAutoCategorized(saved({ bucket: 'Wants', category: 'Shopping' }), auto)).toBe(false);
+    expect(isAutoCategorized(saved({ ledgerId: A }), auto)).toBe(false);
+    expect(isAutoCategorized(saved({ ledgerId: undefined }), auto)).toBe(false);
+    expect(isAutoCategorized(saved({ type: 'credit' }), auto)).toBe(false);
+    expect(isAutoCategorized(saved(), undefined)).toBe(false);
+    expect(isAutoCategorized(null, auto)).toBe(false);
+  });
+
+  it('re-fetches whenever any saved row changes', () => {
+    const rows = [saved(), row(), row({ ledgerId: undefined })];
+    expect(categoryInfoRequestKey(rows)).toBe(`${A}:1,${B}:1`);
+    expect(categoryInfoRequestKey([saved({ rowVersion: 2 })])).toBe(`${B}:2`);
+    expect(categoryInfoRequestKey([])).toBe('');
+  });
+
+  it('fetches suggestions and auto-categorized rows in one request', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ suggestions: [swiggy], autoCategorized: [autoRow] }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await fetchCategoryInfo('token-123')).toEqual({
+      suggestions: { [A]: swiggy },
+      autoCategorized: { [B]: autoRow },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns empty results without a token, on failure, or from an older server', async () => {
+    const empty = { suggestions: {}, autoCategorized: {} };
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await fetchCategoryInfo('')).toEqual(empty);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    expect(await fetchCategoryInfo('token')).toEqual(empty);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await fetchCategoryInfo('token')).toEqual(empty);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ suggestions: [swiggy] }) })));
+    expect(await fetchCategoryInfo('token')).toEqual({ suggestions: { [A]: swiggy }, autoCategorized: {} });
   });
 });

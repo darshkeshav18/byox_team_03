@@ -3066,3 +3066,18 @@ main.chat-mode-main {
   color: #fff;
   filter: brightness(1.1);
 }
+
+.auto-category-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.05rem 0.4rem;
+  margin-left: 0.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  vertical-align: middle;
+  cursor: help;
+}

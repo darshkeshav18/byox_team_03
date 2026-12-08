@@ -26,24 +26,59 @@ export function suggestionRequestKey(rows = []) {
     .join(',');
 }
 
-/** Fetch suggestions for the signed-in user. Returns {} when signed out, offline or on any error. */
-export async function fetchCategorySuggestions(token) {
-  if (!token) return {};
+/** Changes whenever any saved row changes; used to decide when to re-fetch suggestions and "Auto" tags. */
+export function categoryInfoRequestKey(rows = []) {
+  return rows
+    .filter((row) => row?.ledgerId)
+    .map((row) => `${row.ledgerId}:${row.rowVersion}`)
+    .sort()
+    .join(',');
+}
+
+function indexByLedgerId(list) {
+  const byLedgerId = {};
+  (list || []).forEach((item) => {
+    if (item && item.ledgerId) byLedgerId[item.ledgerId] = item;
+  });
+  return byLedgerId;
+}
+
+/**
+ * Fetch suggestions and the rows the app categorized automatically, for the signed-in user.
+ * Returns empty results when signed out, offline or on any error.
+ */
+export async function fetchCategoryInfo(token) {
+  const empty = { suggestions: {}, autoCategorized: {} };
+  if (!token) return empty;
   try {
     const res = await fetch(`${API_BASE}/api/categorization/suggestions`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return {};
+    if (!res.ok) return empty;
     const data = await res.json();
-    const byLedgerId = {};
-    (data.suggestions || []).forEach((s) => {
-      if (s && s.ledgerId) byLedgerId[s.ledgerId] = s;
-    });
-    return byLedgerId;
+    return {
+      suggestions: indexByLedgerId(data.suggestions),
+      autoCategorized: indexByLedgerId(data.autoCategorized),
+    };
   } catch {
-    return {};
+    return empty;
   }
+}
+
+/** Fetch suggestions for the signed-in user. Returns {} when signed out, offline or on any error. */
+export async function fetchCategorySuggestions(token) {
+  return (await fetchCategoryInfo(token)).suggestions;
+}
+
+/**
+ * True while a row still has the bucket and category the app chose for it automatically.
+ * Compares with the row as it is now, so the tag goes away as soon as the user changes the category.
+ */
+export function isAutoCategorized(row, autoByLedgerId = {}) {
+  if (!row?.ledgerId || row.type === 'credit') return false;
+  const auto = autoByLedgerId[row.ledgerId];
+  return Boolean(auto) && auto.bucket === row.bucket && auto.category === row.category;
 }
 
 /**

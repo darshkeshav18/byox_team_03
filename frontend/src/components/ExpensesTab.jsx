@@ -3,7 +3,12 @@ import { Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-rea
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getStoredToken } from '../lib/api.js';
-import { fetchCategorySuggestions, suggestionForRow, suggestionRequestKey } from '../lib/categorizationApi.js';
+import {
+  categoryInfoRequestKey,
+  fetchCategoryInfo,
+  isAutoCategorized,
+  suggestionForRow,
+} from '../lib/categorizationApi.js';
 import TourTooltip from './TourTooltip.jsx';
 
 export default function ExpensesTab({
@@ -18,20 +23,24 @@ export default function ExpensesTab({
   const [filterBucket, setFilterBucket] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
   const [suggestions, setSuggestions] = useState({});
+  const [autoCategorized, setAutoCategorized] = useState({});
   const [confirmingId, setConfirmingId] = useState(null);
 
-  // Ask the server for rule-based suggestions whenever the rows that lack a category change.
+  // Ask the server for rule-based suggestions and "Auto" tags whenever the saved rows change.
   // Guests have no token, so Guest Mode makes no request.
-  const suggestionKey = useMemo(() => suggestionRequestKey(expenses), [expenses]);
+  const suggestionKey = useMemo(() => categoryInfoRequestKey(expenses), [expenses]);
   useEffect(() => {
     const token = getStoredToken();
     if (!suggestionKey || !token) {
       setSuggestions({});
+      setAutoCategorized({});
       return undefined;
     }
     let cancelled = false;
-    fetchCategorySuggestions(token).then((found) => {
-      if (!cancelled) setSuggestions(found);
+    fetchCategoryInfo(token).then((found) => {
+      if (cancelled) return;
+      setSuggestions(found.suggestions);
+      setAutoCategorized(found.autoCategorized);
     });
     return () => {
       cancelled = true;
@@ -195,6 +204,11 @@ export default function ExpensesTab({
                       </td>
                       <td data-label="Category">
                         {exp.category}{' '}
+                        {isAutoCategorized(exp, autoCategorized) && (
+                          <span className="auto-category-tag" title="MoneyWise chose this category. Edit the transaction to change it.">
+                            Auto
+                          </span>
+                        )}
                         {exp.isRecurring && (
                           <span className="recurring-indicator" title="Recurring">
                             <Repeat style={{ width: '10px' }} />

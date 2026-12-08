@@ -233,3 +233,125 @@ def test_categorizer_error_still_saves_the_capture_and_logs_nothing_sensitive(cl
     assert "RuntimeError" in caplog.text
     for sensitive in ("secret payee text", "Swiggy", "BigBasket", "XXXX1234", "450"):
         assert sensitive not in caplog.text
+
+
+# --- "Auto" tag: GET /api/categorization/suggestions lists rows the app categorized ---
+
+INFO_URL = "/api/categorization/suggestions"
+
+
+def category_info(client, headers):
+    res = client.get(INFO_URL, headers=headers)
+    assert res.status_code == 200
+    # The stored bank message must never reach the browser.
+    for sensitive in ("raw_text", "rawText", "XXXX1234", "Transaction Alert"):
+        assert sensitive not in res.text
+    body = res.json()
+    return (
+        {item["ledgerId"]: item for item in body["autoCategorized"]},
+        {item["ledgerId"]: item for item in body["suggestions"]},
+    )
+
+
+def save_edit(client, headers, row, **changes):
+    res = client.post(
+        "/api/user/data",
+        json={"ledgerChanges": {"edits": [
+            {"ledgerId": row["ledgerId"], "rowVersion": row["rowVersion"], "expense": {**row, **changes}},
+        ]}},
+        headers=headers,
+    )
+    assert res.status_code == 200
+    return next(item for item in res.json()["expenses"] if item["ledgerId"] == row["ledgerId"])
+
+
+def test_auto_tag_lists_only_rows_the_app_categorized(client_and_session):
+    client, session_factory = client_and_session
+    headers = register(client, "tag_user")
+    other_user = register(client, "tag_other_user")
+
+    capture(client, headers, "cap-auto", "Swiggy Instamart", 0)
+    capture(client, headers, "cap-tap-in", "BigBasket", 1, "Need")  # tapped bucket, app picked the category
+    capture(client, headers, "cap-tap-other", "Swiggy", 2, "Need")  # user's bucket won: Other Needs
+    capture(client, headers, "cap-unknown", "Alex Store", 3)
+    capture(client, headers, "cap-medium", "BLINKITCOMMERCE", 4)
+    # A row typed in by hand has no bank message, so it can never be "Auto".
+    manual = client.post(
+        "/api/user/data",
+        json={"ledgerChanges": {"creates": [{"key": "manual-1", "expense": {
+            "amount": 100, "bucket": "Wants", "category": "Food Delivery", "date": "2026-12-01", "note": "Swiggy",
+        }}]}},
+        headers=headers,
+    )
+    assert manual.status_code == 200
+
+    ids = {name: row_for(session_factory, name)[0] for name in
+           ("cap-auto", "cap-tap-in", "cap-tap-other", "cap-unknown", "cap-medium")}
+    auto, suggestions = category_info(client, headers)
+
+    assert set(auto) == {ids["cap-auto"], ids["cap-tap-in"]}
+    assert (auto[ids["cap-auto"]]["bucket"], auto[ids["cap-auto"]]["category"]) == ("Needs", "Groceries")
+    assert (auto[ids["cap-tap-in"]]["bucket"], auto[ids["cap-tap-in"]]["category"]) == ("Needs", "Groceries")
+    # The Suggested badge stays for medium-confidence matches only.
+    assert set(suggestions) == {ids["cap-medium"]}
+
+    assert category_info(client, other_user) == ({}, {})
+
+
+def test_auto_tag_goes_away_when_the_user_changes_the_category(client_and_session):
+    client, _ = client_and_session
+    headers = register(client, "tag_edit_user")
+
+    capture(client, headers, "cap-1", "Swiggy", 0)
+    row = ledger(client, headers)[0]
+    assert set(category_info(client, headers)[0]) == {row["ledgerId"]}
+
+    # Saving with nothing changed is not an edit: the tag stays.
+    row = save_edit(client, headers, row)
+    assert row["rowVersion"] == 1
+    assert set(category_info(client, headers)[0]) == {row["ledgerId"]}
+
+    # Changing the category removes the tag, and the app does not suggest its own choice again.
+    row = save_edit(client, headers, row, bucket="Wants", category="Dining Out")
+    assert category_info(client, headers) == ({}, {})
+
+    # Setting it back by hand is the user's choice now: the tag does not come back.
+    row = save_edit(client, headers, row, bucket="Wants", category="Food Delivery")
+    assert category_info(client, headers) == ({}, {})
+    row = save_edit(client, headers, row, bucket="Wants", category="Dining Out")
+
+    # The edit updated the same payment.
+    rows = ledger(client, headers)
+    assert len(rows) == 1
+    assert rows[0]["ledgerId"] == row["ledgerId"]
+    assert (rows[0]["bucket"], rows[0]["category"]) == ("Wants", "Dining Out")
+
+
+def test_auto_tag_check_failure_never_breaks_the_ledger(client_and_session, caplog):
+    client, _ = client_and_session
+    headers = register(client, "tag_error_user")
+    capture(client, headers, "cap-1", "Swiggy", 0)
+
+    with patch("backend.routers.categorization.confident_category", side_effect=RuntimeError("secret payee text")):
+        with caplog.at_level(logging.WARNING, logger="backend.routers.categorization"):
+            auto, _ = category_info(client, headers)
+
+    assert auto == {}
+    assert "RuntimeError" in caplog.text
+    for sensitive in ("secret payee text", "Swiggy", "XXXX1234"):
+        assert sensitive not in caplog.text
+
+
+def test_confirmed_suggestion_is_the_users_choice_not_auto(client_and_session):
+    client, _ = client_and_session
+    headers = register(client, "tag_confirm_user")
+
+    capture(client, headers, "cap-1", "BLINKITCOMMERCE", 0)  # medium confidence: suggestion only
+    row = ledger(client, headers)[0]
+    auto, suggestions = category_info(client, headers)
+    assert auto == {} and set(suggestions) == {row["ledgerId"]}
+
+    suggestion = suggestions[row["ledgerId"]]
+    save_edit(client, headers, row, bucket=suggestion["bucket"], category=suggestion["category"])
+
+    assert category_info(client, headers) == ({}, {})
