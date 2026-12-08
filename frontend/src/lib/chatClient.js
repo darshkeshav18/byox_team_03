@@ -23,6 +23,24 @@ export const SUGGESTION_CHIPS = [
 
 export const VOICE_COMING_SOON_NOTE = 'Voice input is coming soon.';
 
+export function chatConsentKey(username) {
+  return `mw_chat_consent_v2:${username.toLowerCase()}`;
+}
+
+export function hasChatCapability(user, token, authorizedToken) {
+  return Boolean(user?.loggedIn && !user.isGuest && token && token === authorizedToken);
+}
+
+export function redactChatText(text) {
+  if (/\b(?:debited|credited)\b/i.test(text) && /\b(?:a\/c|acct|avl bal|utr)\b/i.test(text)) {
+    return '[private bank message]';
+  }
+  return text
+    .replace(/(?:account|a\/c|acct|balance|avl bal)\s*[:#]?\s*(?:INR|₹|Rs\.?|[x*]+)?\s*[\d,. -]{3,}/gi, '[private detail] ')
+    .replace(/(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)/g, '[private number]')
+    .replace(/[\w.+-]+@[\w.-]+/g, '[private address]');
+}
+
 /**
  * Validate and normalize user input before sending or adding to chat history.
  * Enforces non-empty trimmed text and the hard 500-character limit.

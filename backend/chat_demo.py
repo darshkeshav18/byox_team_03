@@ -1,0 +1,107 @@
+"""Run a private, disposable MoneyWise chatbot demo on this machine."""
+
+import argparse
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent.parent
+    frontend = root / "frontend" / "dist"
+    if not (frontend / "index.html").is_file():
+        parser.exit(1, "Build the frontend first with npm --prefix frontend run build.\n")
+
+    with TemporaryDirectory(prefix="moneywise-chat-demo-") as directory:
+        url = f"sqlite:///{Path(directory, 'demo.db').as_posix()}"
+        os.environ.update({
+            "APP_ENV": "development",
+            "DATABASE_URL": url,
+            "DATABASE_URL_UNPOOLED": url,
+            "JWT_SECRET_KEY": token_urlsafe(48),
+            "ADMIN_USERNAMES": "",
+            "CORS_ORIGINS": "",
+            "LLM_PROVIDER": "gemini_free",
+            "CHAT_PUBLIC_ENABLED": "false",
+            "GEMINI_API_KEY": "",
+            "GEMINI_FREE_TIER_CONFIRMED": "false",
+            "GEMINI_PAID_SERVICE_CONFIRMED": "false",
+            "EMBEDDINGS_ENABLED": "false",
+            "MONEYWISE_FRONTEND_DIST": str(frontend),
+            "VERCEL": "",
+            "VERCEL_ENV": "",
+        })
+
+        from alembic import command
+        from alembic.config import Config
+        import uvicorn
+
+        from backend.database import SessionLocal
+        from backend.models import SavingsGoal, Subscription, Transaction, User, UserPreferences, UserProfile
+        from backend.security import hash_password
+        from backend.services.chat.chat_logic import month_offset
+        from backend.services.chat.usage import IST
+
+        config = Config(str(root / "alembic.ini"))
+        config.set_main_option("script_location", str(root / "backend" / "alembic"))
+        command.upgrade(config, "head")
+
+        today = datetime.now(IST).date()
+        with SessionLocal.begin() as session:
+            account = User(
+                public_id="local-chat-demo", username="moneywise_demo", username_lower="moneywise_demo",
+                email="moneywise-demo@example.invalid", password_hash=hash_password("DemoOnly-420!"), is_admin=True,
+            )
+            account.profile = UserProfile(income=30_000, banking_connected=True, sms_consent=False)
+            account.preferences = UserPreferences(show_tooltips=False, tour_completed=True)
+            account.transactions = [
+                Transaction(
+                    external_id=entry_id, amount=amount, txn_type="debit", bucket="Wants",
+                    category="Dining Out", txn_date=day.isoformat(),
+                    note="Merchant: Example Cafe", source_type="web",
+                )
+                for entry_id, amount, day in (
+                    ("demo-cafe-a", 320, today),
+                    ("demo-cafe-b", 180, today),
+                    ("demo-cafe-last", 300, month_offset(today, -1)),
+                )
+            ]
+            account.subscriptions = [
+                Subscription(
+                    external_id="demo-stream", name="Example Streaming", cost=199,
+                    billing_date=12, last_used_date=(today - timedelta(days=45)).isoformat(),
+                ),
+                Subscription(
+                    external_id="demo-music", name="Example Music", cost=119,
+                    billing_date=19, last_used_date=(today - timedelta(days=1)).isoformat(),
+                ),
+            ]
+            account.goals = [
+                SavingsGoal(
+                    external_id="demo-goal", name="Emergency Fund", target=30_000,
+                    linked_split_percent=50, created_date=month_offset(today, -2).isoformat(),
+                ),
+            ]
+            account.transactions.extend(
+                Transaction(
+                    external_id=f"demo-goal-{offset}", amount=5_000, txn_type="debit",
+                    bucket="Savings", category="Emergency Fund",
+                    txn_date=month_offset(today, offset).isoformat(),
+                    note="Goal Injection: Emergency Fund", source_type="web",
+                )
+                for offset in (-2, -1)
+            )
+            session.add(account)
+
+        print(f"Open http://localhost:{args.port}/", flush=True)
+        print("Local demo sign-in: moneywise_demo / DemoOnly-420!", flush=True)
+        uvicorn.run("backend.main:app", host="127.0.0.1", port=args.port, access_log=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -153,6 +153,16 @@ class UserDataPayload(BaseModel):
     preferences: PreferencesSchema = Field(default_factory=PreferencesSchema)
 
 
+class UserCapabilities(BaseModel):
+    chat: bool
+    chatConsentReceipt: str | None = None
+    chatFreeRouting: bool = False
+
+
+class UserDataResponse(UserDataPayload):
+    capabilities: UserCapabilities
+
+
 class UserDataSyncResponse(BaseModel):
     """Response for POST /api/user/data."""
 

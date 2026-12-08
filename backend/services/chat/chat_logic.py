@@ -1,0 +1,188 @@
+"""Read-only financial calculations and server-owned chat responses."""
+
+import re
+from calendar import monthrange
+from collections import Counter
+from datetime import date, timedelta
+from math import ceil
+
+from backend.services.budget_503020 import compute_dashboard_summary
+from backend.services.constants import CATEGORIES_MAPPING
+from backend.services.subscriptions import merge_subscriptions
+
+FOOD = {"Groceries", "Food Delivery", "Dining Out"}
+assert FOOD <= {category for categories in CATEGORIES_MAPPING.values() for category in categories}
+
+
+def month_offset(day, offset):
+    year, month = divmod(day.year * 12 + day.month - 1 + offset, 12)
+    return date(year, month + 1, 1)
+
+
+def rupees(amount):
+    whole, fraction = f"{abs(amount):.2f}".split(".")
+    lead, tail = whole[:-3], whole[-3:]
+    groups = []
+    while lead:
+        groups.insert(0, lead[-2:])
+        lead = lead[:-2]
+    value = ",".join([*groups, tail])
+    return ("−" if amount < 0 else "") + "₹" + value + (f".{fraction}" if fraction != "00" else "")
+
+
+def date_range(start, end):
+    return f"{start:%d %b %Y} to {end:%d %b %Y}"
+
+
+def spending(expenses, start, end, categories=()):
+    period = [row for row in expenses if start.isoformat() <= row["date"] <= end.isoformat()]
+    debits = [row for row in period if row["type"] == "debit"]
+    matching = [row for row in debits if not categories or row["category"] in categories]
+    by_category = Counter()
+    for row in matching:
+        by_category[row["category"]] += row["amount"]
+    return {
+        "has_history": bool(period), "count": len(matching),
+        "total": round(sum(row["amount"] for row in matching), 2),
+        "uncategorized": round(sum(row["amount"] for row in debits if row["category"] == "Uncategorized" or row["bucket"] == "Uncategorized"), 2),
+        "ranking": by_category.most_common(3),
+    }
+
+
+def spending_answer(data, today, args):
+    start, end = args.get("start", today.replace(day=1)), args.get("end", today)
+    if not isinstance(start, date) or not isinstance(end, date) or start > end or end > today:
+        return "Choose a valid range of past or current dates."
+    dates = date_range(start, end)
+    expenses = data["expenses"]
+    category = args.get("category")
+    categories = FOOD if args.get("food") is True else (category,) if category else ()
+    result = spending(expenses, start, end, categories)
+    if not result["has_history"]:
+        earliest = min((row["date"] for row in expenses), default=None)
+        if earliest:
+            return f"No transaction data for {dates}. Your earliest ledger date is {earliest}."
+        return f"No transactions yet for {dates}. Android can capture supported bank SMS and notifications when enabled."
+    if args.get("compare"):
+        prior_start = month_offset(start, -1)
+        prior_end = prior_start.replace(day=min(end.day, monthrange(prior_start.year, prior_start.month)[1]))
+        previous = spending(expenses, prior_start, prior_end, categories)
+        earlier = date_range(prior_start, prior_end)
+        if not previous["has_history"]:
+            return f"There is no earlier data for {earlier}. Spending for {dates} was {rupees(result['total'])}."
+        delta = round(result["total"] - previous["total"], 2)
+        change = f"{delta / previous['total']:+.0%}" if previous["total"] else "percentage unavailable because the earlier total was zero"
+        return f"{dates}: {rupees(result['total'])}. {earlier}: {rupees(previous['total'])}. Change: {rupees(delta)} ({change})."
+    if args.get("top") and result["ranking"]:
+        label, amount = result["ranking"][0]
+        return f"Your biggest spending category for {dates} was {safe_label(label)} at {rupees(amount)}."
+    note = f" {rupees(result['uncategorized'])} was uncategorized, so category totals may be incomplete." if result["uncategorized"] else ""
+    if args.get("recipe"):
+        note += " I can help with the spending part of your question."
+    if args.get("food_tip") and result["ranking"]:
+        label, amount = result["ranking"][0]
+        note += f" Start by reviewing {safe_label(label)}, your largest food category at {rupees(amount)}."
+    return f"For {dates}, you spent {rupees(result['total'])} across {result['count']} matching transactions.{note}"
+
+
+def budget_answer(data, today, args):
+    if data["profile"] is None:
+        return "You haven't set up a budget. Open Settings → Modify Budget Parameters → Save Split Allocations."
+    summary = compute_dashboard_summary(data["profile"], data["expenses"], today)
+    elapsed = today.day / monthrange(today.year, today.month)[1]
+    lines = []
+    for bucket, values in summary["buckets"].items():
+        if args.get("bucket") not in (None, bucket):
+            continue
+        limit, spent, left = (values[key] for key in ("targetLimit", "spent", "remaining"))
+        usage = spent / limit if limit > 0 else None
+        pace = "no percentage with a zero limit" if usage is None else f"{usage:.0%} used, " + ("ahead of pace" if usage > elapsed else "on track")
+        status = f"{rupees(-left)} over" if left < 0 else f"{rupees(left)} left"
+        lines.append(f"{bucket}: {rupees(spent)} spent of {rupees(limit)}, {status} ({pace}).")
+    return f"{today:%B %Y}, {elapsed:.0%} of the month elapsed. " + " ".join(lines)
+
+
+def safe_label(label):
+    # Labels are rendered as plain text and never sent to the provider.
+    return redact(str(label))[:40]
+
+
+def subscription_answer(data, today, args):
+    expenses = [row for row in data["expenses"] if row["type"] == "debit" and row["date"] <= today.isoformat()]
+    subscriptions = merge_subscriptions(data["subscriptions"], expenses, today)
+    if not subscriptions:
+        return "No subscriptions found."
+    lines = []
+    for sub in subscriptions:
+        used = sub.get("lastUsedDate")
+        if args.get("unused") and (sub.get("isFromExpenses") or not used or used > (today - timedelta(days=30)).isoformat()):
+            continue
+        name = sub["name"]
+        candidates = [
+            row["date"] for row in expenses
+            if (row["isRecurring"] or row["category"] == "OTT Subscriptions" or "subscription" in row["note"].lower())
+            and row["note"].removeprefix("Subscription: ").removeprefix("AutoSMS: ").casefold() == name.casefold()
+        ]
+        charge = f", last charge {max(candidates)}" if candidates else ""
+        lines.append(f"{safe_label(name)} {rupees(sub['cost'])}{charge}")
+    listing = "; ".join(lines[:4]) or "No subscriptions with recorded inactivity of 30 days or more"
+    return f"{today:%B %Y}: {rupees(sum(sub['cost'] for sub in subscriptions))} monthly. {listing}."
+
+
+def goal_answer(data, today, args):
+    goals = data["goals"]
+    name = args.get("name", "").strip().casefold()
+    matched = [goal for goal in goals if goal["name"].casefold() == name]
+    if not matched and name:
+        matched = [goal for goal in goals if name in goal["name"].casefold()]
+    if len(matched) != 1:
+        if not goals:
+            return "You haven't set any savings goals yet."
+        if len(goals) != 1 or name:
+            return "Which savings goal did you mean? " + ", ".join(safe_label(goal["name"]) for goal in goals[:5]) + "?"
+        matched = goals
+    goal = matched[0]
+    created = date.fromisoformat(goal["createdAt"][:10])
+    first = max(month_offset(today, -2), created)
+    contributions = [
+        row for row in data["expenses"]
+        if row["type"] == "debit" and row["bucket"] == "Savings" and row["category"] == "Emergency Fund"
+        and row["note"] == f"Goal Injection: {goal['name']}" and created.isoformat() <= row["date"] <= today.isoformat()
+    ]
+    saved = sum(row["amount"] for row in contributions)
+    target = goal["target"]
+    recent = sum(row["amount"] for row in contributions if row["date"] >= first.isoformat())
+    months = (today.year - first.year) * 12 + today.month - first.month + 1
+    progress = f"{safe_label(goal['name'])}: {rupees(saved)} saved of {rupees(target)} ({saved / target:.0%})."
+    if saved >= target:
+        return progress + " You've reached your goal."
+    if recent <= 0:
+        return progress + " There's no recent contribution history to estimate a finish date yet."
+    rate = recent / months
+    eta = ceil((target - saved) / rate)
+    if eta > (9999 - today.year) * 12 + (12 - today.month):
+        return progress + " The estimated completion date is too far away to show."
+    return progress + f" At {rupees(rate)} per month over {date_range(first, today)}, about {eta} months ({month_offset(today, eta):%B %Y})."
+
+
+def help_answer(data, today, args):
+    if args.get("topic") == "pricing":
+        return "Plans and pricing aren't final yet."
+    return "In-app help for that question is awaiting review."
+
+
+TOOLS = {
+    "spending": spending_answer,
+    "budget": budget_answer,
+    "subscriptions": subscription_answer,
+    "goals": goal_answer,
+    "help": help_answer,
+}
+
+
+def redact(text):
+    if re.search(r"(?i)\b(?:debited|credited)\b", text) and re.search(r"(?i)\b(?:a/c|acct|avl bal|utr)\b", text):
+        return "[private bank message]"
+    text = re.sub(r"(?i)(?:account|a/c|acct|balance|avl bal)\s*[:#]?\s*(?:INR|₹|Rs\.?|[x*]+)?\s*[\d,. -]{3,}", "[private detail] ", text)
+    text = re.sub(r"(?<!\w)\+?\d(?:[ -]?\d){7,}(?!\w)", "[private number]", text)
+    return re.sub(r"[\w.+-]+@[\w.-]+", "[private address]", text)

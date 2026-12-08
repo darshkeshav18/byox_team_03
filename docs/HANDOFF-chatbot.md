@@ -1,0 +1,121 @@
+# MoneyWise chatbot handoff
+
+- Branch: `chatbot-backend`, with `origin/main` integrated at `6c8cf7c`.
+- Last implementation commit: `774e788` (chat retrieval and automatic catch-up). Run `git rev-parse HEAD` for the current tip.
+- Latest Alembic revision: `0004_chat_keyword_search`, after `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Check origin again before adding a migration.
+
+## Done
+
+- Admin-only chat endpoint and capability, with database authorization on every request.
+- Keyless fake provider, database-backed usage reservations, and read-only spending, budget, subscription, comparison, and goal answers.
+- Admin UI with device consent and retry feedback, plus the existing guest card and non-admin preview.
+- The ledger-save fix is merged. The chatbot rollout still needs the owner's migration, merge, and smoke checks. The owner confirmed that the old chat revision was unapplied and approved the new order.
+- Stage 2a/2b add the public rollout switch, 18+ consent and revocation, atomic usage reservations, and a free Gemini Flash-Lite route that accepts only fixed generic labels. The paid Gemini and embedding adapters and the fakes remain available. Tests use mocked Gemini payloads and isolated SQLite.
+- Stage 2c adds consent-bound ledger keyword search, a 50-row reconciliation endpoint, and versioned approved help. SQLite and disposable PostgreSQL 16 passed lifecycle and cross-account isolation tests. Full suite: 79 pytest tests, 23 Vitest tests, and frontend build.
+- Free-mode chat now uses approved help and exact merchant totals across all current indexed matches. Signed-in consenting browsers reconcile the index while visible and online. Full suite: 81 pytest tests including local PostgreSQL, 26 Vitest tests, and a successful frontend build.
+
+## Next
+
+- Fetch and read this handoff and Workstream B's handoff when resuming.
+- Owner-run checks remain for pooled Neon, a live free-tier Gemini call with synthetic data, and signed-in web and APK behavior. Keep public access off until those checks pass and launch is approved. Hosted embeddings and vector search remain deferred.
+- To try the new chat behavior, use a synthetic admin account, opt in, and add a manual transaction whose note is `Merchant: Example Cafe`. Let the index catch up, then ask “How much did I spend at Example Cafe this month?” or “Can I export to Excel?” No retrieval content goes to Gemini.
+- To smoke-test search locally with a synthetic account and `LLM_PROVIDER=gemini_free`, obtain a receipt with `PUT /api/chat/consent`. Send it as `consentReceipt` to `POST /api/chat/search/index` until `pending` is false. Then call `POST /api/chat/search` with the receipt, `corpus` of `ledger` or `help`, and a `query`. Check that another account's receipt is rejected, an edited row is hidden before reconciliation, and consent withdrawal clears derived data. Use the app's pooled URL for requests and the direct URL for `alembic upgrade 0004_chat_keyword_search` on that disposable database only.
+- When authorized for a provider smoke test, use synthetic data and a key from a Google project verified as Free Tier with Cloud Billing disabled. Set `LLM_PROVIDER=gemini_free`, `GEMINI_FREE_TIER_CONFIRMED=true`, and `GEMINI_PAID_SERVICE_CONFIRMED=false`. The overall limit defaults to 10 calls per rolling 24 hours and should be checked against the project quota.
+- The help drafts below are approved. TC-03 remains open where the ledger lacks reliable merchant evidence. TC-05 and TC-22 are deferred. Audit and investment tools are outside scope.
+- The UTC capture date limitation remains tracked in `docs/DECISIONS.md`.
+- Deployment and merge are owner actions. Provider evaluation uses synthetic data only.
+
+## Open the working local demo
+
+Build the frontend from the repository root. Force a same-origin API URL so this browser only talks to the local backend.
+
+```powershell
+$env:VITE_API_BASE_URL = '/'
+npm.cmd --prefix frontend run build
+wsl.exe -d Ubuntu
+```
+
+In Ubuntu, use the existing WSL virtual environment.
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+.venv/wsl/bin/python -m backend.chat_demo
+```
+
+Open http://localhost:8765/ and sign in to the disposable account printed in the terminal. Open **AI Assistant**, complete the consent prompt, then ask “How much did I spend at Example Cafe this month?” The seeded answer is ₹500 across two payments. “Compare my spending at Example Cafe this month and last month” uses a synthetic ₹300 prior-month total. “Can I export to Excel?” uses approved help.
+
+The launcher binds to localhost, builds a temporary SQLite database, applies the current migrations only there, and clears the database when the server exits normally. Every launch gets a fresh demo account, ledger, and JWT signing key. The demo uses free-mode local answers with hosted calls disabled. No Google key or billing is needed. Signed-in Vercel and physical APK verification remain owner-run rollout checks.
+
+The demo also includes subscription and savings-goal data. Ask “Show my recurring payments” or “When will I reach my Emergency Fund goal at this pace?” The free-tier path understands supported phrases through MoneyWise's own router. It uses Gemini only for generic task labels when a verified free-tier key is configured.
+
+## Release order
+
+1. In Neon, verify that the production branch has a restorable backup or restore point. Record the branch, database, and restore time in IST. In Vercel, record the current production deployment and commit so you can roll back to them. Pause if the backup or restore point is unavailable.
+2. In WSL, run this block yourself. In Neon, select the production branch and database, turn connection pooling off in the connection dialog, and paste the direct connection URL at the silent prompt. Check that the first output says `0002_ledger_save` before typing `upgrade`. Check that the final output says `0004_chat_keyword_search (head)` before continuing. If either check differs or a command fails, stop and retain the output with credentials removed.
+
+   ```bash
+   (
+     set +x
+     set -e
+     cd /mnt/c/Samhita/MoneyWise
+     git fetch origin
+     git switch chatbot-backend
+     git merge --ff-only origin/chatbot-backend
+     read -r -s -p 'Production Neon direct URL: ' DATABASE_URL_UNPOOLED
+     printf '\n'
+     case "$DATABASE_URL_UNPOOLED" in
+       postgresql://*|postgres://*|postgresql+psycopg://*) ;;
+       *) printf 'Expected a PostgreSQL URL. Stopping.\n'; exit 1 ;;
+     esac
+     case "${DATABASE_URL_UNPOOLED#*://}" in
+       *-pooler.*) printf 'Use the direct Neon URL. Stopping.\n'; exit 1 ;;
+     esac
+     export DATABASE_URL_UNPOOLED
+     .venv/wsl/bin/python -m alembic current
+     read -r -p 'If the revision is 0002_ledger_save, type upgrade: ' confirm
+     [ "$confirm" = upgrade ] || exit 1
+     .venv/wsl/bin/python -m alembic upgrade 0004_chat_keyword_search
+     .venv/wsl/bin/python -m alembic current
+   )
+   ```
+
+3. In Vercel → Project → Settings → Environment Variables, set these for **Production**. Leave the existing pooled database connection in place. Leave `GEMINI_API_KEY` and `GEMINI_FREE_TIER_CONFIRMED` unset in Production, including any shared variables linked to this project.
+
+   ```dotenv
+   LLM_PROVIDER=gemini_free
+   CHAT_PUBLIC_ENABLED=false
+   EMBEDDINGS_ENABLED=false
+   GEMINI_PAID_SERVICE_CONFIRMED=false
+   ```
+
+4. Merge the `chatbot-backend` → `main` pull request in GitHub. Record the resulting commit on `main`.
+5. In Vercel → Deployments, confirm the **Production** deployment is Ready, is serving the production domain, and shows the resulting commit from step 4. Use the production URL for the smoke checks.
+6. Sign in on the website with a synthetic admin account. Open **AI Assistant**, check the 18+ box and opt in. Ask “Can I export to Excel?” and check the answer points to Monthly Audit for PDF and PowerPoint. Add a synthetic debit in the current month with note `Merchant: Example Cafe`, leave the app open and online for the index to catch up, then ask “How much did I spend at Example Cafe this month?” Check that the total matches the synthetic entries. Withdraw consent in the assistant and check that chat requires consent again. Repeat on the released APK, then withdraw again. On the website also check that a signed-in non-admin gets the fixed preview reply and a signed-out guest gets the sign-in card.
+7. If rollout fails, roll back to the previous successful production deployment in Vercel and check the site serves that deployment. Keep the two additive migrations in place during an app rollback. If there is a database incident requiring a restore, pause writes and review the effects with the team before restoring. A restore to the recorded point can discard later transactions. Keep public access off during rollout and rollback.
+
+The database goes first because the new app reads chat tables when loading eligible accounts. The old app can run with the added tables. The production settings go in before merge so the first new deployment uses admin-only local answers with no Gemini calls.
+
+## Verification commands
+
+Run from the repository root. The pytest migration test creates its own temporary SQLite database. There is no need to run Alembic against a real database.
+
+```text
+python -m pytest -q
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+For this Windows machine, the Python suite ran through Ubuntu WSL because Windows Application Control blocked native dependencies. The local WSL virtual environment is under the ignored `.venv/wsl` directory. Use `npm.cmd` in PowerShell if its execution policy blocks `npm.ps1`.
+
+## Approved help content
+
+| Question | Draft answer |
+|---|---|
+| How do I change my budget split? | Open **Settings → Modify Budget Parameters**. Adjust Needs, Wants, and Savings, then select **Save Split Allocations**. |
+| Where can I see my available balance? | Open **Dashboard → Available Balance**. Tap the eye icon on the card to show or hide the amount. |
+| How do I categorize a captured payment? | Open **Dashboard → Uncategorized Spend** when the alert appears. Select the transaction and assign its category. |
+| How do I add money toward a savings goal? | Open **Savings Goals**, find the goal, and select **Add Extra Saving**. Enter the amount and confirm. |
+| How do I mark a subscription as used? | Open **Subscriptions**, find the subscription, and select **Mark Used Today**. |
+| Where are my reports? | Open **Monthly Audit**, then choose **Export PDF** or **Export PPTX** for PowerPoint. |
+| Can I export to Excel? | Excel export isn't available. Open **Monthly Audit** for PDF and PowerPoint reports. |
+| What plans are available? | Plans and pricing aren't final yet. |
