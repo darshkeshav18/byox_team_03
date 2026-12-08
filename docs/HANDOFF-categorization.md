@@ -159,8 +159,17 @@ Still open (do not assume answers):
     tapped bucket differs; a tapped or edited row is never changed. Any categorizer error is caught
     (`_auto_category`), only the error type is logged, and the capture is saved as before.
     Tests: `backend/tests/test_ingest_auto_categorization.py`.
-  - Phase 2 NEXT (needs the owner's OK): "Auto" tag in the ledger, from `routers/categorization.py`.
-  - Phase 3: persistence and end-to-end test, plus a local hand check.
+  - Phase 2 DONE: `GET /api/categorization/suggestions` also returns `autoCategorized`
+    (`ledgerId`, `bucket`, `category`). A row is listed when it is a captured debit, `row_version` is
+    still 1, and re-running the confident rules on the payee parsed from `raw_text` gives its current
+    bucket and category. Nothing is stored; `raw_text` is never returned. `ExpensesTab.jsx` shows a
+    small "Auto" tag via `isAutoCategorized()` in `categorizationApi.js` (which also has
+    `fetchCategoryInfo()` and `categoryInfoRequestKey()`); style `.auto-category-tag` in `style.css`.
+    Any saved user change (category, note, amount, confirming a suggestion) removes the tag for good.
+    Suggested badge is unchanged and now only appears for old rows and medium-confidence matches.
+    Tests: `backend/tests/test_ingest_auto_categorization.py`,
+    `frontend/src/lib/__tests__/categorizationApi.test.js`. Checked by hand locally.
+  - Phase 3 NEXT (needs the owner's OK): persistence and end-to-end test, plus a local hand check.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
   category" on confirm or change. Capture must never fail because of categorization.
