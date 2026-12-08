@@ -57,7 +57,8 @@ Never edit their file. Do not create any other agent-context file.
 | 5-second rule can merge two real same-amount payments | `routers/ingest.py` | Known, inherited, unchanged |
 | Raw SMS kept forever in `transactions.raw_text` and the phone queue | `models.py`, `ApiClient.kt` | OPEN, retention rule undecided |
 | Popup sets only a bucket ("Other Needs" etc.), never a category | `routers/transactions.py` | Known, design must allow for it |
-| No merchant column; payee text sits in the editable `note` | `models.py` | To be added in Phase 1 |
+| No merchant column; payee text sits in the editable `note` | `models.py` | Worked around: the payee is re-read from `raw_text` (`services/merchant_memory.py`) |
+| Migration `0005_merchant_preferences` is attached after `0002`, not after Samhita's `0004` | `backend/alembic/versions/` | OPEN. Re-point `down_revision` to `0004_chat_keyword_search` once her migrations are on `main`, BEFORE running it on any real database |
 | Vercel request limit 4.5 MB; no background workers | deployment | Design constraint for uploads and the AI step |
 | Not tested on a physical phone | `android/` | OPEN |
 
@@ -104,6 +105,16 @@ Never edit their file. Do not create any other agent-context file.
   - Phases: 1 auto-categorize at capture; 2 "Auto" tag worked out on the server from `raw_text`, nothing
     stored; 3 persistence and end-to-end test. One phase at a time, report and wait.
   - Follow-up, not to be built yet: migration `0005` storing each original prediction for accuracy tracking.
+
+- "Remember for future payments" (asked and approved 2026-12-08):
+  - Owner approved creating migration `0005_merchant_preferences` now, attached after `0002_ledger_save`
+    for the moment, although `chatbot-backend` is not merged. It must NOT be run on any real database
+    until its `down_revision` is changed to `0004_chat_keyword_search`. This replaces the earlier
+    "no migration until chatbot-backend is merged" rule for this one migration only.
+  - Owner approved appending the `MerchantPreference` class at the end of SHARED `backend/models.py`.
+  - Order for a new payment: a bucket tapped for that payment, then the user's remembered category for
+    the merchant, then the rules. Preferences are per user. Changing one never changes past payments.
+  - Merging to `main` is the owner's decision; do not merge.
 
 Still open (do not assume answers):
 1. Review of the starter merchant rules in `backend/services/categorizer/rules.py`.
@@ -177,7 +188,32 @@ Still open (do not assume answers):
     `frontend/src/lib/__tests__/categorizationFlow.test.js` covers the browser side (edit is sent as an
     edit of the same row, never a create). Hand check done locally on a throwaway database outside
     the repo: edit, refresh, reopened tab, sign out and back in.
-  - The auto-categorization goal is complete. Nothing else may start until the owner approves it.
+  - The auto-categorization goal is complete.
+- "Remember for future payments" DONE (2026-12-08):
+  - Table `merchant_preferences` (`MerchantPreference` in `models.py`, migration
+    `0005_merchant_preferences`): one row per user and merchant key, with bucket and category.
+  - `backend/services/categorizer/identity.py`: `merchant_identity()` gives the key (lowercase, accents
+    and company words removed, exact match). Names made only of generic words ("Mart", "Medical
+    Store"), bare numbers and very short names give None and are never remembered.
+  - `backend/services/merchant_memory.py`: `captured_payee()` (payee from `raw_text`),
+    `remembered_category()`, `load_preferences()`, `remember_category()` (save or update).
+  - `routers/ingest.py`: `_remembered()` looks the merchant up inside a savepoint; `_auto_category()`
+    uses it before the rules and never across a tapped bucket. Any failure is caught and logged by
+    type only.
+  - `routers/categorization.py`: `GET /suggestions` also returns `rememberable` (`ledgerId`,
+    `merchant`) and offers a remembered category for older rows with `source: "history"`;
+    `POST /api/categorization/remember` (`ledgerId`, `bucket`, `category`) saves the preference only
+    when that bucket and category are already saved on the row (409 otherwise; 400 for Uncategorized;
+    422 when the merchant cannot be identified; 503 when the table is missing).
+  - Frontend: "Remember for future payments" checkbox, ticked by default, on the Suggested badge in
+    `ExpensesTab.jsx` and in `ExpenseModal.jsx` (shown only when the server lists the row as
+    rememberable). The category is saved first through the normal versioned save, then
+    `rememberCategory()` in `categorizationApi.js` is called. Unticked = no call.
+  - Tests: `backend/tests/test_merchant_memory.py`, `frontend/src/lib/__tests__/categorizationApi.test.js`.
+    Hand check done locally on a throwaway database.
+  - Not built: a screen to list or forget remembered merchants; the checkbox in the "Categorize
+    Ignored Transaction" window (it only picks a bucket and is wired through `App.jsx`).
+  - Nothing else may start until the owner approves it.
   - Follow-up, NOT built (needs `chatbot-backend` merged first, then the owner's OK): migration `0005`
     storing each original prediction, its source and confidence, linked by `ledger_id`. It would let
     the "Auto" tag survive a note-only edit, stop a first-tap row taking a second tap, and give
@@ -193,8 +229,9 @@ Still open (do not assume answers):
   under Savings is not marked as an investment holding; only exact known brands are auto-applied.
 - Known limits of Phase 1A: no suggestions in Guest Mode; a badge cannot be dismissed for good until
   the B table exists; dashboards are unchanged because nothing is applied until the user confirms.
-- Alembic (checked 2026-12-07): `main` head is `0002_ledger_save`. `chatbot-backend` (not merged) has
-  `0003_chat_usage` and `0004_chat_keyword_search`. B has created no migration. Fetch and list heads
+- Alembic (checked 2026-12-08): `main` head is `0002_ledger_save`. `chatbot-backend` (not merged) has
+  `0003_chat_usage` and `0004_chat_keyword_search`. B has `0005_merchant_preferences`, for now
+  attached after `0002` (see section 3). It has not been run on any real database. Fetch and list heads
   before creating one; if two heads appear, stop and ask.
 - How the ledger works now (Samhita's fix, on `main`): each transaction has `ledger_id`,
   `row_version` and `create_key`. In the browser a row's `id` is its `ledger_id`. Saves send explicit
