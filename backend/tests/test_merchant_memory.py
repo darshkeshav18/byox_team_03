@@ -369,3 +369,55 @@ def test_app_keeps_working_before_the_migration_has_been_run(client_and_session)
     after = by_note(ledger(client, headers))
     assert len(after) == 2
     assert (after["Campus Cafe"]["bucket"], after["Campus Cafe"]["category"]) == ("Wants", "Eating Out")
+
+
+def test_merchant_identity_ignores_the_reference_number_banks_add():
+    # The same merchant with a different reference on every payment is still one merchant.
+    assert merchant_identity("Campus Cafe Refno 111122223333") == "campus cafe"
+    assert merchant_identity("CAMPUS CAFE Refno 999988887777") == "campus cafe"
+    for text in (
+        "Campus Cafe Ref No. 123456789012",
+        "Campus Cafe Ref:123456",
+        "Campus Cafe Reference Number 12345678",
+        "Campus Cafe UTR 123456789012",
+        "Campus Cafe RRN-123456789012",
+        "Campus Cafe Txn ID 12345678",
+        "Campus Cafe 123456789012",
+    ):
+        assert merchant_identity(text) == "campus cafe", text
+    # Short numbers and letters-with-digits that belong to a name are kept.
+    assert merchant_identity("Tata 1mg") == "tata 1mg"
+    assert merchant_identity("Studio 54") == "studio 54"
+    assert merchant_identity("Prefab 12345 Homes") == "prefab 12345 homes"
+    # Nothing but a reference is not a merchant.
+    assert merchant_identity("Refno 111122223333") is None
+    assert merchant_identity("Mart Refno 111122223333") is None
+
+
+def test_remembering_works_when_the_bank_adds_a_different_reference_each_time(client_and_session):
+    client, session_factory = client_and_session
+    headers = register(client, "memory_refno")
+    other_user = register(client, "memory_refno_other")
+
+    first = capture(client, headers, "cap-1", "Campus Cafe Refno 111122223333", 0)
+    assert (first["bucket"], first["category"]) == ("Uncategorized", "Uncategorized")
+    row = ledger(client, headers)[0]
+    assert info(client, headers)["rememberable"][row["ledgerId"]]["merchant"] == "campus cafe"
+
+    row = save_edit(client, headers, row, bucket="Wants", category="Eating Out")
+    assert remember(client, headers, row)["merchant"] == "campus cafe"
+    assert [key for _, key in saved_preferences(session_factory)] == ["campus cafe"]
+
+    # The next payment carries a different reference number, and is still recognised.
+    second = capture(client, headers, "cap-2", "CAMPUS CAFE Refno 999988887777", 5)
+    assert (second["status"], second["action"]) == ("stored", "auto_filed")
+    assert (second["bucket"], second["category"]) == ("Wants", "Eating Out")
+
+    # A different merchant is not caught by it, and neither is another user.
+    assert capture(client, headers, "cap-3", "Campus Books Refno 555566667777", 10)["category"] == "Uncategorized"
+    assert capture(client, other_user, "cap-1", "Campus Cafe Refno 444433332222", 11)["category"] == "Uncategorized"
+
+    # A known brand with a reference number is still categorized by the rules.
+    brand = capture(client, headers, "cap-4", "Swiggy Refno 123412341234", 15)
+    assert (brand["bucket"], brand["category"]) == ("Wants", "Food Delivery")
+    assert len(ledger(client, headers)) == 4
