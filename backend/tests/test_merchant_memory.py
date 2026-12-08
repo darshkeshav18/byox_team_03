@@ -329,7 +329,7 @@ def test_migration_adds_and_removes_the_preferences_table(tmp_path):
     command.upgrade(cfg, "head")
     assert "merchant_preferences" in tables()
 
-    command.downgrade(cfg, "0002_ledger_save")
+    command.downgrade(cfg, "0004_chat_keyword_search")
     remaining = tables()
     assert "merchant_preferences" not in remaining
     assert {"users", "transactions", "capture_aliases"} <= remaining

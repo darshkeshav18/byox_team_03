@@ -1,19 +1,14 @@
 """Add per-user remembered merchant categories (Workstream B).
 
 Revision ID: 0005_merchant_preferences
-Revises: 0002_ledger_save
-
-NOTE: this is numbered 0005 because the chatbot workstream owns 0003_chat_usage
-and 0004_chat_keyword_search, which are not on main yet. Once they are, change
-down_revision below to "0004_chat_keyword_search" BEFORE this migration is run
-on any real database, so there is one chain with one head.
+Revises: 0004_chat_keyword_search
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "0005_merchant_preferences"
-down_revision = "0002_ledger_save"
+down_revision = "0004_chat_keyword_search"
 branch_labels = None
 depends_on = None
 
