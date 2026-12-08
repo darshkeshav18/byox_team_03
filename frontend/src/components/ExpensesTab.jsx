@@ -4,9 +4,12 @@ import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/bu
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getStoredToken } from '../lib/api.js';
 import {
+  CATEGORY_REMEMBERED_EVENT,
   categoryInfoRequestKey,
   fetchCategoryInfo,
   isAutoCategorized,
+  rememberCategory,
+  rememberableMerchant,
   suggestionForRow,
 } from '../lib/categorizationApi.js';
 import TourTooltip from './TourTooltip.jsx';
@@ -24,7 +27,18 @@ export default function ExpensesTab({
   const [filterCategory, setFilterCategory] = useState('all');
   const [suggestions, setSuggestions] = useState({});
   const [autoCategorized, setAutoCategorized] = useState({});
+  const [rememberable, setRememberable] = useState({});
+  // "Remember for future payments" is ticked by default; this holds the rows where the user unticked it.
+  const [doNotRemember, setDoNotRemember] = useState({});
+  const [rememberedTick, setRememberedTick] = useState(0);
   const [confirmingId, setConfirmingId] = useState(null);
+
+  // A remembered category can change the suggestions of other rows, so fetch again after one is saved.
+  useEffect(() => {
+    const onRemembered = () => setRememberedTick((n) => n + 1);
+    window.addEventListener(CATEGORY_REMEMBERED_EVENT, onRemembered);
+    return () => window.removeEventListener(CATEGORY_REMEMBERED_EVENT, onRemembered);
+  }, []);
 
   // Ask the server for rule-based suggestions and "Auto" tags whenever the saved rows change.
   // Guests have no token, so Guest Mode makes no request.
@@ -34,6 +48,7 @@ export default function ExpensesTab({
     if (!suggestionKey || !token) {
       setSuggestions({});
       setAutoCategorized({});
+      setRememberable({});
       return undefined;
     }
     let cancelled = false;
@@ -41,17 +56,27 @@ export default function ExpensesTab({
       if (cancelled) return;
       setSuggestions(found.suggestions);
       setAutoCategorized(found.autoCategorized);
+      setRememberable(found.rememberable);
     });
     return () => {
       cancelled = true;
     };
-  }, [suggestionKey]);
+  }, [suggestionKey, rememberedTick]);
 
   const handleConfirmSuggestion = async (exp, suggestion) => {
     if (!onApplySuggestedCategory || confirmingId) return;
+    const remember = Boolean(rememberableMerchant(exp, rememberable)) && !doNotRemember[exp.id];
     setConfirmingId(exp.id);
     try {
       await onApplySuggestedCategory(exp.id, suggestion.bucket, suggestion.category);
+      if (remember) {
+        // The server only remembers a category that is really saved on the row, so a failed save remembers nothing.
+        await rememberCategory(getStoredToken(), {
+          ledgerId: exp.ledgerId,
+          bucket: suggestion.bucket,
+          category: suggestion.category,
+        });
+      }
     } finally {
       setConfirmingId(null);
     }
@@ -244,6 +269,20 @@ export default function ExpensesTab({
                             >
                               Change
                             </button>
+                            {onApplySuggestedCategory && rememberableMerchant(exp, rememberable) && (
+                              <label
+                                className="remember-merchant"
+                                title={`Use this category automatically for future payments to ${rememberableMerchant(exp, rememberable)}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={!doNotRemember[exp.id]}
+                                  disabled={confirmingId !== null}
+                                  onChange={(e) => setDoNotRemember((prev) => ({ ...prev, [exp.id]: !e.target.checked }))}
+                                />
+                                <span>Remember for future payments</span>
+                              </label>
+                            )}
                           </div>
                         )}
                       </td>

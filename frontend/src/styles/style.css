@@ -3081,3 +3081,19 @@ main.chat-mode-main {
   vertical-align: middle;
   cursor: help;
 }
+
+.remember-merchant {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.remember-merchant input {
+  width: 0.85rem;
+  height: 0.85rem;
+  accent-color: var(--color-accent);
+}

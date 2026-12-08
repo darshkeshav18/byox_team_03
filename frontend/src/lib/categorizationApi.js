@@ -44,11 +44,12 @@ function indexByLedgerId(list) {
 }
 
 /**
- * Fetch suggestions and the rows the app categorized automatically, for the signed-in user.
+ * Fetch suggestions, the rows the app categorized automatically, and the rows whose merchant can be
+ * remembered, for the signed-in user.
  * Returns empty results when signed out, offline or on any error.
  */
 export async function fetchCategoryInfo(token) {
-  const empty = { suggestions: {}, autoCategorized: {} };
+  const empty = { suggestions: {}, autoCategorized: {}, rememberable: {} };
   if (!token) return empty;
   try {
     const res = await fetch(`${API_BASE}/api/categorization/suggestions`, {
@@ -60,6 +61,7 @@ export async function fetchCategoryInfo(token) {
     return {
       suggestions: indexByLedgerId(data.suggestions),
       autoCategorized: indexByLedgerId(data.autoCategorized),
+      rememberable: indexByLedgerId(data.rememberable),
     };
   } catch {
     return empty;
@@ -92,4 +94,39 @@ export function suggestionForRow(row, byLedgerId = {}) {
   if (!suggestion || !suggestion.bucket || !suggestion.category) return null;
   if (BUCKETS.includes(row.bucket) && suggestion.bucket !== row.bucket) return null;
   return suggestion;
+}
+
+/** Window event sent after a merchant category was remembered, so open views can re-fetch. */
+export const CATEGORY_REMEMBERED_EVENT = 'moneywise:category-remembered';
+
+/**
+ * The merchant name MoneyWise can remember a category for on this row, or null.
+ * Null for guests, typed-in rows, credits, investments and payees that cannot be identified.
+ */
+export function rememberableMerchant(row, rememberableByLedgerId = {}) {
+  if (!row?.ledgerId || row.type === 'credit' || row.isInvestment) return null;
+  return rememberableByLedgerId[row.ledgerId]?.merchant || null;
+}
+
+/**
+ * Ask the server to remember this category for the row's merchant, for future payments.
+ * Call it only after the category was saved on the row: the server checks that and refuses otherwise.
+ * Returns true when remembered. Never throws; the row's own category is not affected either way.
+ */
+export async function rememberCategory(token, { ledgerId, bucket, category } = {}) {
+  if (!token || !ledgerId || !bucket || !category) return false;
+  try {
+    const res = await fetch(`${API_BASE}/api/categorization/remember`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ledgerId, bucket, category }),
+    });
+    if (!res.ok) return false;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event(CATEGORY_REMEMBERED_EVENT));
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }

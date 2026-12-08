@@ -5,6 +5,8 @@ import {
   fetchCategorySuggestions,
   isAutoCategorized,
   needsCategory,
+  rememberCategory,
+  rememberableMerchant,
   suggestionForRow,
   suggestionRequestKey,
 } from '../categorizationApi.js';
@@ -101,19 +103,24 @@ describe('auto-categorized tag', () => {
   it('fetches suggestions and auto-categorized rows in one request', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
-      json: async () => ({ suggestions: [swiggy], autoCategorized: [autoRow] }),
+      json: async () => ({
+        suggestions: [swiggy],
+        autoCategorized: [autoRow],
+        rememberable: [{ ledgerId: A, merchant: 'swiggy' }],
+      }),
     }));
     vi.stubGlobal('fetch', fetchMock);
 
     expect(await fetchCategoryInfo('token-123')).toEqual({
       suggestions: { [A]: swiggy },
       autoCategorized: { [B]: autoRow },
+      rememberable: { [A]: { ledgerId: A, merchant: 'swiggy' } },
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('returns empty results without a token, on failure, or from an older server', async () => {
-    const empty = { suggestions: {}, autoCategorized: {} };
+    const empty = { suggestions: {}, autoCategorized: {}, rememberable: {} };
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     expect(await fetchCategoryInfo('')).toEqual(empty);
@@ -124,6 +131,57 @@ describe('auto-categorized tag', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     expect(await fetchCategoryInfo('token')).toEqual(empty);
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ suggestions: [swiggy] }) })));
-    expect(await fetchCategoryInfo('token')).toEqual({ suggestions: { [A]: swiggy }, autoCategorized: {} });
+    expect(await fetchCategoryInfo('token')).toEqual({
+      suggestions: { [A]: swiggy },
+      autoCategorized: {},
+      rememberable: {},
+    });
+  });
+});
+
+describe('remember for future payments', () => {
+  const rememberable = { [A]: { ledgerId: A, merchant: 'campus cafe' } };
+  const choice = { ledgerId: A, bucket: 'Wants', category: 'Eating Out' };
+
+  it('is offered only when the merchant of a spending row can be identified', () => {
+    expect(rememberableMerchant(row(), rememberable)).toBe('campus cafe');
+    // Also for a row that already has a category: the user may be changing it.
+    expect(rememberableMerchant(row({ bucket: 'Wants', category: 'Shopping' }), rememberable)).toBe('campus cafe');
+    expect(rememberableMerchant(row({ ledgerId: B }), rememberable)).toBeNull();
+    expect(rememberableMerchant(row({ ledgerId: undefined }), rememberable)).toBeNull();
+    expect(rememberableMerchant(row({ type: 'credit' }), rememberable)).toBeNull();
+    expect(rememberableMerchant(row({ isInvestment: true }), rememberable)).toBeNull();
+    expect(rememberableMerchant(row(), undefined)).toBeNull();
+    expect(rememberableMerchant(null, rememberable)).toBeNull();
+  });
+
+  it('sends only the row id and the saved category, with the sign-in token', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ remembered: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await rememberCategory('token-123', { ...choice, note: 'Campus Cafe', amount: 450 })).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/categorization/remember', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-123' },
+      body: JSON.stringify(choice),
+    });
+  });
+
+  it('makes no request when signed out or when something is missing', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await rememberCategory('', choice)).toBe(false);
+    expect(await rememberCategory('token', { ...choice, ledgerId: undefined })).toBe(false);
+    expect(await rememberCategory('token', { ...choice, category: '' })).toBe(false);
+    expect(await rememberCategory('token')).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports failure without throwing when the server refuses or is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ error: 'Save first' }) })));
+    expect(await rememberCategory('token', choice)).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    expect(await rememberCategory('token', choice)).toBe(false);
   });
 });
