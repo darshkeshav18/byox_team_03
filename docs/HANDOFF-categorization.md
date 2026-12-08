@@ -220,6 +220,12 @@ Still open (do not assume answers):
     live site was checked without signing in: the new routes answer and the new ledger code is in the
     served bundle. Not yet checked: a signed-in session on the live site, a real phone capture, and
     the real database. Migration `0005` still has to be run by the owner (section 3).
+  - Fixed 2026-12-08 after a live check: bank reference numbers ("NAME Refno 1234...") were part of
+    the merchant identity, so remembering never matched. `identity.py` now strips them
+    (DECISIONS section 29). Merged to `main` the same day.
+  - Seen on the owner's live account: only one old payment, saved without its bank message, so no
+    badge, tag or checkbox can show on it. A new capture is needed to see the features.
+  - Idea, not approved: add "Uncategorized" to the category filter in `ExpensesTab.jsx`.
   - Nothing else may start until the owner approves it.
   - Follow-up, NOT built (needs `chatbot-backend` merged first, then the owner's OK): migration `0005`
     storing each original prediction, its source and confidence, linked by `ledger_id`. It would let
