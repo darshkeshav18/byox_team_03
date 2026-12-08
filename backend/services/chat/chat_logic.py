@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from math import ceil
 
 from backend.services.budget_503020 import compute_dashboard_summary
+from backend.services.chat.intents import BUCKET_QUESTION
 from backend.services.constants import CATEGORIES_MAPPING
 from backend.services.subscriptions import merge_subscriptions
 
@@ -91,6 +92,8 @@ def spending_answer(data, today, args):
 def budget_answer(data, today, args):
     if data["profile"] is None:
         return "You haven't set up a budget. Open Settings → Modify Budget Parameters → Save Split Allocations."
+    if args.get("remaining_first") and not args.get("bucket"):
+        return BUCKET_QUESTION
     summary = compute_dashboard_summary(data["profile"], data["expenses"], today)
     elapsed = today.day / monthrange(today.year, today.month)[1]
     lines = []

@@ -252,10 +252,8 @@ def chat(
         if remaining <= 0:
             raise TimeoutError
         if free:
-            previous_question = next((redact(turn.content) for turn in reversed(payload.conversation)
-                                      if turn.role == "user"), "")
-            local_answer = demo_reply(redact(message), today, private_search=True,
-                                      previous_question=previous_question)
+            history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
+            local_answer = demo_reply(redact(message), today, private_search=True, history=history)
             response = local_answer
             if mode and local_answer.text == UNKNOWN_REPLY:
                 routed, quota_exhausted = _call_text(

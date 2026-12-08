@@ -192,3 +192,21 @@ def test_spending_wording_keeps_typed_values_local():
     assert text_gemini.verified_reply(chosen, answer, formats) == (
         "You spent ₹1,20,000 across 12 matching transactions from 01 Nov 2026 to 30 Nov 2026."
     )
+
+@pytest.mark.parametrize(("wire", "question", "tool", "args"), [
+    ('{"tool":"budget_remaining","bucket":"Wants"}', "Any headroom in Wants?", "budget", {"bucket": "Wants", "remaining_first": True}),
+    ('{"tool":"budget_remaining","bucket":null}', "Am I clear to keep buying things?", "budget", {"bucket": None, "remaining_first": True}),
+    ('{"tool":"compare_spending","scope":"food"}', "How do my food payments stack up?", "spending", {"compare": True, "food": True}),
+    ('{"tool":"unused_subscriptions"}', "Which regular charges can I forget about?", "subscriptions", {"unused": True}),
+])
+def test_hosted_intent_slots_are_validated(wire, question, tool, args, monkeypatch):
+    monkeypatch.setattr(text_gemini, "gemini_post", lambda *unused: model_result(wire))
+    call = text_gemini.route_question("test", question, [], datetime.now(IST).date(), 1)
+    assert call.name == tool and call.arguments == args
+
+
+def test_hosted_intent_cannot_invent_budget_bucket(monkeypatch):
+    monkeypatch.setattr(text_gemini, "gemini_post", lambda *unused: model_result(
+        '{"tool":"budget_remaining","bucket":"Savings"}',
+    ))
+    assert text_gemini.route_question("test", "Do I still have space in Wants?", [], datetime.now(IST).date(), 1) is None

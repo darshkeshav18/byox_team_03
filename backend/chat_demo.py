@@ -11,10 +11,13 @@ from tempfile import TemporaryDirectory
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
+    hosted = parser.add_mutually_exclusive_group()
+    hosted.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
+    hosted.add_argument("--gemini-browser", action="store_true", help="Enable Gemini for the seeded synthetic browser account.")
     args = parser.parse_args()
-    demo_key = os.environ.get("GEMINI_API_KEY", "") if args.evaluate_gemini else ""
-    if args.evaluate_gemini and not demo_key:
+    enable_gemini = args.evaluate_gemini or args.gemini_browser
+    demo_key = os.environ.get("GEMINI_API_KEY", "") if enable_gemini else ""
+    if enable_gemini and not demo_key:
         parser.error("Set GEMINI_API_KEY in the shell for the synthetic evaluation.")
     root = Path(__file__).resolve().parent.parent
     frontend = root / "frontend" / "dist"
