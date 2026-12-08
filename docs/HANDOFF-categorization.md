@@ -169,13 +169,28 @@ Still open (do not assume answers):
     Suggested badge is unchanged and now only appears for old rows and medium-confidence matches.
     Tests: `backend/tests/test_ingest_auto_categorization.py`,
     `frontend/src/lib/__tests__/categorizationApi.test.js`. Checked by hand locally.
-  - Phase 3 NEXT (needs the owner's OK): persistence and end-to-end test, plus a local hand check.
+  - Phase 3 DONE: end-to-end tests only, no product code.
+    `backend/tests/test_auto_categorization_end_to_end.py` covers: known merchant auto-categorized;
+    unknown merchant saved as Uncategorized; popup bucket respected with and after the upload;
+    categorizer error still saves; a user correction survives a reload, re-sent captures and a new
+    sign-in with the same `ledger_id`; an out-of-date edit gets 409 and changes nothing.
+    `frontend/src/lib/__tests__/categorizationFlow.test.js` covers the browser side (edit is sent as an
+    edit of the same row, never a create). Hand check done locally on a throwaway database outside
+    the repo: edit, refresh, reopened tab, sign out and back in.
+  - The auto-categorization goal is complete. Nothing else may start until the owner approves it.
+  - Follow-up, NOT built (needs `chatbot-backend` merged first, then the owner's OK): migration `0005`
+    storing each original prediction, its source and confidence, linked by `ledger_id`. It would let
+    the "Auto" tag survive a note-only edit, stop a first-tap row taking a second tap, and give
+    accuracy numbers.
 - Phase 1B (only after `chatbot-backend` merges): B table + migration `0005` linked by `ledger_id`;
   run the rules during ingest and store prediction, source and confidence; record "user chose this
   category" on confirm or change. Capture must never fail because of categorization.
 - Later, do not start: 2 merchant memory, 3 AI step via Samhita's wrapper with redaction and opt-in,
   4 Android popup, 5 real statement upload and preview, 6 exports, 7 PDF / more banks, 8 accuracy,
   privacy review, real-phone test.
+- Known limits of auto-categorization: "Auto" ends after any saved change, even a note-only edit; a
+  row first saved with a tap and never changed can take one later, different tap; a payment auto-filed
+  under Savings is not marked as an investment holding; only exact known brands are auto-applied.
 - Known limits of Phase 1A: no suggestions in Guest Mode; a badge cannot be dismissed for good until
   the B table exists; dashboards are unchanged because nothing is applied until the user confirms.
 - Alembic (checked 2026-12-07): `main` head is `0002_ledger_save`. `chatbot-backend` (not merged) has
