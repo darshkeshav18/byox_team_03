@@ -11,10 +11,14 @@ from tempfile import TemporaryDirectory
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
     args = parser.parse_args()
+    demo_key = os.environ.get("GEMINI_API_KEY", "") if args.evaluate_gemini else ""
+    if args.evaluate_gemini and not demo_key:
+        parser.error("Set GEMINI_API_KEY in the shell for the synthetic evaluation.")
     root = Path(__file__).resolve().parent.parent
     frontend = root / "frontend" / "dist"
-    if not (frontend / "index.html").is_file():
+    if not args.evaluate_gemini and not (frontend / "index.html").is_file():
         parser.exit(1, "Build the frontend first with npm --prefix frontend run build.\n")
 
     with TemporaryDirectory(prefix="moneywise-chat-demo-") as directory:
@@ -28,8 +32,11 @@ def main() -> None:
             "CORS_ORIGINS": "",
             "LLM_PROVIDER": "gemini_free",
             "CHAT_PUBLIC_ENABLED": "false",
-            "GEMINI_API_KEY": "",
-            "GEMINI_FREE_TIER_CONFIRMED": "false",
+            "GEMINI_API_KEY": demo_key,
+            "CHAT_TEXT_ALLOWLIST": "moneywise_demo" if demo_key else "",
+            "CHAT_DAILY_GLOBAL_LIMIT": "10",
+            "CHAT_MINUTE_USER_LIMIT": "5",
+            "GEMINI_FREE_TIER_CONFIRMED": "true" if demo_key else "false",
             "GEMINI_PAID_SERVICE_CONFIRMED": "false",
             "EMBEDDINGS_ENABLED": "false",
             "MONEYWISE_FRONTEND_DIST": str(frontend),
@@ -97,6 +104,14 @@ def main() -> None:
                 for offset in (-2, -1)
             )
             session.add(account)
+
+        if args.evaluate_gemini:
+            from backend.chat_evaluation import evaluate
+            from backend.main import app
+
+            if not evaluate(app):
+                raise SystemExit(1)
+            return
 
         print(f"Open http://localhost:{args.port}/", flush=True)
         print("Local demo sign-in: moneywise_demo / DemoOnly-420!", flush=True)
