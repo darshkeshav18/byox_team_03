@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.database import create_db_engine, get_db, get_settings
 from backend.main import app
 from backend.models import ChatSearchDocument, ChatSearchProgress, Transaction, User
-from backend.services.chat.chat_logic import month_offset
+from backend.services.chat.chat_logic import date_range, month_offset
 from backend.services.chat.usage import IST
 from backend.tests.test_chat import register
 from backend.tests.test_phase2_auth_sync import client_and_db
@@ -192,6 +192,8 @@ def test_chat_uses_verified_merchant_totals_and_approved_help(database, request,
                 (a_id, 800, "Merchant: Example Cafe Downtown", "debit"),
                 (a_id, 333, "Merchant: Example Cafe", "credit"),
                 (b_id, 990, "Merchant: Example Cafe", "debit"),
+                (a_id, 275, "Merchant: Swiggy", "debit"),
+                (b_id, 800, "Merchant: Swiggy", "debit"),
             ])
         ]
         db.add_all(rows)
@@ -223,5 +225,9 @@ def test_chat_uses_verified_merchant_totals_and_approved_help(database, request,
         row.amount = 300
         db.commit()
     assert "4 matching payments totaled ₹500" in ask(question)["reply"]
+    swiggy = ask("How much did I spend on Swiggy?")
+    assert swiggy["toolsUsed"] == ["merchant_spending"]
+    assert "1 matching payment totaled ₹275" in swiggy["reply"] and "₹800" not in swiggy["reply"]
+    assert date_range(ref.replace(day=1), ref) in swiggy["reply"]
     assert "Save Split Allocations" in ask("How do I change my budget split?")["reply"]
     assert "Excel export isn't available" in ask("Can I export to Excel?")["reply"]

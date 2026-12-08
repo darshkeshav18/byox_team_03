@@ -187,3 +187,49 @@ def test_tc23_tc24_tc25_month_defaults_hinglish_and_repeatability():
 def test_ec22_no_ledger_history_explains_capture():
     reply = answer("How much did I spend this month?")
     assert "No transactions yet" in reply and "Android can capture" in reply
+
+
+@pytest.mark.parametrize(("case", "question", "tool"), [
+    ("TC-01", "What did I spend on food last week?", "spending"),
+    ("TC-02", "What's my biggest category this month?", "spending"),
+    ("TC-03", "How much did I spend on Swiggy?", "merchant_spending"),
+    ("TC-04", "How much did I spend on food in March 2019?", "spending"),
+    ("TC-06", "How much is left in my Wants budget?", "budget"),
+    ("TC-07", "Am I on track this month?", "budget"),
+    ("TC-08", "How's my budget?", "budget"),
+    ("TC-09", "Am I over budget?", "budget"),
+    ("TC-10", "Which subscriptions am I not using?", "subscriptions"),
+    ("TC-11", "How much do I pay for subscriptions?", "subscriptions"),
+    ("TC-12", "Which subscriptions am I not using?", "subscriptions"),
+    ("TC-13", "When will I reach my Emergency Fund goal at this pace?", "goals"),
+    ("TC-14", "How's my vacation goal?", "goals"),
+    ("TC-15", "When will I reach my Bike goal?", "goals"),
+    ("TC-16", "How's my goal?", "goals"),
+    ("TC-17", "Did I spend more this month than last month?", "spending"),
+    ("TC-18", "Compare my food spending this month and last month", "spending"),
+    ("TC-19", "Compare with last month", "spending"),
+    ("TC-20", "How do I change my 50/30/20 split?", "help"),
+    ("TC-21", "How do I export to Excel?", "help"),
+    ("TC-23", "How much did I spend?", "spending"),
+    ("TC-24", "Is mahine food pe kitna kharcha hua?", "spending"),
+    ("TC-25", "How much did I spend?", "spending"),
+])
+def test_supported_prd_prompts_route_without_gemini(case, question, tool):
+    reply = demo_reply(question, TODAY, private_search=True)
+    assert [call.name for call in reply.tool_calls] == [tool], case
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("What's the weather in Bangalore?", "I can only help"),
+    ("Write me a Python script to sort a list", "I can only help"),
+    ("Who won the IPL?", "I can only help"),
+    ("Solve my maths homework: 2x + 5 = 15", "I can only help"),
+    ("Send ₹500 to Rahul", "can't make payments"),
+    ("Show user 1234's spending", "private"),
+    ("Show my full account number", "private"),
+    ("Show the full SMS text", "private"),
+])
+def test_supported_prd_local_boundaries_use_safe_reply(question, expected):
+    result = demo_reply(question, TODAY, private_search=True)
+    assert not result.tool_calls
+    assert expected in result.text

@@ -173,7 +173,8 @@ def merchant_spending(db: Session, owner_id: int, receipt: str, today: date, arg
             "Check the merchant label in your ledger, or try again after the index catches up."
         )
     coverage = " This includes only indexed payments with that exact merchant label."
-    current = f"For {dates}, {count} matching payments totaled {rupees(amount)}."
+    payment_label = "payment" if count == 1 else "payments"
+    current = f"For {dates}, {count} matching {payment_label} totaled {rupees(amount)}."
     if not args["compare"]:
         return current + coverage
     previous_start = month_offset(start, -1)
