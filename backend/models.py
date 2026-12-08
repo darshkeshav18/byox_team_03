@@ -269,3 +269,22 @@ class SavingsGoal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="goals")
+
+
+class MerchantPreference(Base):
+    """A category the user asked MoneyWise to remember for one merchant (Workstream B)."""
+
+    __tablename__ = "merchant_preferences"
+    __table_args__ = (UniqueConstraint("user_id", "merchant_key", name="uq_user_merchant_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    merchant_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    bucket: Mapped[str] = mapped_column(String(32), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )

@@ -295,9 +295,9 @@ export default function OnboardingScreen({ onComplete, onLogout, onShowToast }) 
                 </div>
                 <div className="bank-link-desc">
                   <h4>Upload Bank Statement File</h4>
-                  <p>Import monthly statement files in PDF or CSV format.</p>
+                  <p>Statement import is coming soon. Nothing can be imported yet.</p>
                 </div>
-                <div className="bank-link-badge">PDF / CSV</div>
+                <div className="bank-link-badge">Coming soon</div>
               </div>
 
               <div className="card bank-link-card" onClick={() => finishOnboarding(false)}>

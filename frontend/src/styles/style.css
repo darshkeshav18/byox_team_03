@@ -3013,3 +3013,87 @@ main.chat-mode-main {
 
 
 
+
+/* Workstream B: "Suggested: <category>" hint in the ledger */
+.suggested-category {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.suggested-category-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 1px dashed var(--color-accent);
+  color: var(--color-accent);
+  background-color: rgba(99, 102, 241, 0.08);
+  white-space: nowrap;
+}
+
+.suggested-category-btn {
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.suggested-category-btn:hover:not(:disabled) {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.suggested-category-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.suggested-category-confirm {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.suggested-category-confirm:hover:not(:disabled) {
+  color: #fff;
+  filter: brightness(1.1);
+}
+
+.auto-category-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.05rem 0.4rem;
+  margin-left: 0.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  vertical-align: middle;
+  cursor: help;
+}
+
+.remember-merchant {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.remember-merchant input {
+  width: 0.85rem;
+  height: 0.85rem;
+  accent-color: var(--color-accent);
+}

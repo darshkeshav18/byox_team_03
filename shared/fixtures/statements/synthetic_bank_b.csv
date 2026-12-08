@@ -1,0 +1,11 @@
+"DEMO BANK B (SYNTHETIC TEST DATA)"
+"Statement of account for the period 01-Dec-26 to 10-Dec-26"
+Date,Narration,Chq/Ref Number,Amount (INR),Dr/Cr,Closing Balance
+01-Dec-26,"UPI-DEMO CAFE-democafe@okbank-Payment, thanks",0000512345678901,450.00,DR,"9,550.00 Cr"
+02-Dec-26,UPI-DEMO TEA STALL-Ref No 512345678902,,50.00,Dr,"9,500.00 Cr"
+02-Dec-26,UPI-DEMO TEA STALL-Ref No 512345678903,,50.00,Dr,"9,450.00 Cr"
+03-Dec-26,SALARY DEMO EMPLOYER,,"25,000.00",CR,"34,450.00 Cr"
+04-Dec-26,DEMO MART,,120.50,XX,"34,450.00 Cr"
+05-Dec-26,DEMO BOOK SHOP,,Rs. 299.00,Dr.,"34,151.00 Cr"
+Total,,,,,
+Page 1 of 1

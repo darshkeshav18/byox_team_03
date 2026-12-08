@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { getStoredToken } from '../lib/api.js';
+import { fetchCategoryInfo, rememberCategory, rememberableMerchant } from '../lib/categorizationApi.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 
 const OTHER_CATS = new Set(['Other Needs', 'Other Wants', 'Other Savings']);
@@ -15,6 +17,23 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
   const [date, setDate] = useState(todayStr);
   const [note, setNote] = useState('');
   const [isRecurring, setIsRecurring] = useState(false);
+  // "Remember for future payments": offered only when the server can identify this payment's merchant.
+  const [rememberMerchant, setRememberMerchant] = useState(null);
+  const [remember, setRemember] = useState(true);
+
+  useEffect(() => {
+    setRememberMerchant(null);
+    setRemember(true);
+    const token = getStoredToken();
+    if (!isOpen || !editingExpense?.ledgerId || !token) return undefined;
+    let cancelled = false;
+    fetchCategoryInfo(token).then((found) => {
+      if (!cancelled) setRememberMerchant(rememberableMerchant(editingExpense, found.rememberable));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, editingExpense]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,6 +73,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
 
   const bucketOptions = DEFAULT_CATEGORIES_MAPPING[bucket] || DEFAULT_CATEGORIES_MAPPING.Wants;
   const isOther = OTHER_CATS.has(category);
+  const canRemember = Boolean(rememberMerchant) && !(bucket === 'Savings' && isInvestment);
 
   const handleBucketChange = (nextBucket) => {
     setBucket(nextBucket);
@@ -75,7 +95,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
     const finalIsInv = bucket === 'Savings' ? Boolean(isInvestment) : false;
     const finalAssetType = finalIsInv ? assetType : '';
 
-    onSave({
+    const saved = onSave({
       id: editingExpense?.id || null,
       amount: amt,
       bucket,
@@ -87,6 +107,14 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
       isInvestment: finalIsInv,
       assetType: finalAssetType,
     });
+
+    if (canRemember && remember) {
+      // Remember only after the transaction itself has been saved. The server checks that the category
+      // is really on the row, so a failed or refused save remembers nothing.
+      const token = getStoredToken();
+      const choice = { ledgerId: editingExpense.ledgerId, bucket, category: finalCategory };
+      Promise.resolve(saved).then(() => rememberCategory(token, choice));
+    }
   };
 
   return (
@@ -244,6 +272,18 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
             />
             <span>Mark as Recurring Monthly Expense</span>
           </label>
+
+          {canRemember && (
+            <label className="checkbox-group">
+              <input
+                type="checkbox"
+                id="expense-remember-merchant"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              <span>Remember this category for future payments to {rememberMerchant}</span>
+            </label>
+          )}
 
           <div className="modal-actions" style={{ marginTop: '0.75rem' }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>

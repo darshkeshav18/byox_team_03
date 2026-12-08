@@ -1,5 +1,6 @@
 """Authoritative mobile capture ingestion endpoint (POST /api/ingest)."""
 
+import logging
 import secrets
 from datetime import datetime, timezone
 from typing import Literal
@@ -17,6 +18,10 @@ from backend.schemas import IngestRequest
 from backend.security import get_current_user
 from backend.services.bank_parsers import parse_transaction_message, resolve_bank_label
 from backend.services.budget_503020 import effective_income, get_current_month_expenses, js_round
+from backend.services.categorizer import confident_category
+from backend.services.merchant_memory import remembered_category
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -50,16 +55,70 @@ class IngestResponse(BaseModel):
     savings_warning: SavingsWarningPayload | None = None
 
 
-def _apply_late_category(txn: Transaction, requested_category: str | None) -> bool:
-    """Only fill bucket/category if the surviving row is still Uncategorized."""
+def _remembered(db: Session, user_id: int, merchant_text: str | None) -> tuple[str, str] | None:
+    """The category this user asked MoneyWise to remember for this merchant, or None.
+
+    Runs inside a savepoint so that a failure here (for example the table not
+    existing yet) cannot damage the capture being saved.
+    """
+    try:
+        with db.begin_nested():
+            return remembered_category(db, user_id, merchant_text)
+    except Exception as exc:  # noqa: BLE001 - capture must never fail because of categorization
+        logger.warning("Merchant memory lookup failed (%s); continuing without it", type(exc).__name__)
+        return None
+
+
+def _auto_category(
+    merchant_text: str | None,
+    user_bucket: str | None = None,
+    remembered: tuple[str, str] | None = None,
+) -> tuple[str, str] | None:
+    """Bucket and category to file a payment under automatically, or None.
+
+    Order: the user's remembered choice for this merchant, then the confident
+    rules. A bucket the user tapped for this payment is never changed: a
+    remembered choice or rule from another bucket is simply not used.
+
+    Categorization is an extra: any error here means "no automatic category",
+    so a capture is always saved. Only the error type is logged, never the text.
+    """
+    if remembered is not None and (user_bucket is None or remembered[0] == user_bucket):
+        return remembered
+    try:
+        suggestion = confident_category(merchant_text, user_bucket=user_bucket)
+    except Exception as exc:  # noqa: BLE001 - capture must never fail because of categorization
+        logger.warning("Categorizer failed (%s); capture saved without an automatic category", type(exc).__name__)
+        return None
+    if suggestion is None or (user_bucket is not None and suggestion.bucket != user_bucket):
+        return None
+    return suggestion.bucket, suggestion.category
+
+
+def _apply_late_category(db: Session, txn: Transaction, requested_category: str | None) -> bool:
+    """Apply a popup tap that arrives after the capture was stored.
+
+    The tap is applied when the row is still Uncategorized, or when nobody has
+    touched the row since the server categorized it automatically (row_version
+    is still 1). A row the user already tapped or edited is never changed.
+    The tapped bucket is kept; a confident rule may pick the category inside it.
+    """
     if not requested_category or not requested_category.strip():
         return False
     if requested_category.strip().lower() == "uncategorized":
         return False
-    if txn.bucket != "Uncategorized" and txn.category != "Uncategorized":
+    still_uncategorized = txn.bucket == "Uncategorized" or txn.category == "Uncategorized"
+    untouched_since_capture = txn.txn_type == "debit" and txn.row_version == 1
+    if not still_uncategorized and not untouched_since_capture:
         return False
 
     bucket, sub_category, _ = _map_bucket_and_category(txn.txn_type, requested_category)
+    if not still_uncategorized and bucket == txn.bucket:
+        return False  # the tap agrees with the automatic bucket: keep its more specific category
+    if txn.txn_type == "debit":
+        auto = _auto_category(txn.note, user_bucket=bucket, remembered=_remembered(db, txn.user_id, txn.note))
+        if auto is not None:
+            sub_category = auto[1]
     txn.bucket = bucket
     txn.category = sub_category
     return True
@@ -165,7 +224,7 @@ def ingest_raw_capture(
     # Stage 1: Idempotent capture_id lookup (covers original and 5s-absorbed retries)
     existing_by_cid = _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
     if existing_by_cid is not None:
-        if _apply_late_category(existing_by_cid, payload.category):
+        if _apply_late_category(db, existing_by_cid, payload.category):
             db.commit()
             db.refresh(existing_by_cid)
         return _build_response_from_txn(
@@ -204,6 +263,8 @@ def ingest_raw_capture(
     if existing_5s is not None:
         surviving_db_id = existing_5s.id
         try:
+            # Applied before the alias is added, so the memory lookup runs with nothing waiting to be written.
+            _apply_late_category(db, existing_5s, payload.category)
             db.add(
                 CaptureAlias(
                     user_id=current_user.id,
@@ -211,7 +272,6 @@ def ingest_raw_capture(
                     transaction_id=surviving_db_id,
                 )
             )
-            _apply_late_category(existing_5s, payload.category)
             db.commit()
             db.refresh(existing_5s)
             return _build_response_from_txn(
@@ -226,7 +286,7 @@ def ingest_raw_capture(
                 _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
                 or db.query(Transaction).filter(Transaction.id == surviving_db_id).one()
             )
-            if _apply_late_category(raced, payload.category):
+            if _apply_late_category(db, raced, payload.category):
                 db.commit()
                 db.refresh(raced)
             return _build_response_from_txn(
@@ -242,12 +302,24 @@ def ingest_raw_capture(
         category = "Other Income"
         action: Literal["needs_categorization", "auto_filed"] = "auto_filed"
     elif payload.category and payload.category.strip() and payload.category.strip().lower() != "uncategorized":
+        # The user tapped a bucket in the popup: keep it. A remembered choice or a confident rule
+        # may pick the category inside it.
         bucket, category, _ = _map_bucket_and_category("debit", payload.category)
+        remembered = _remembered(db, current_user.id, parsed.reason)
+        auto = _auto_category(parsed.reason, user_bucket=bucket, remembered=remembered)
+        if auto is not None:
+            category = auto[1]
         action = "auto_filed"
     else:
-        bucket = "Uncategorized"
-        category = "Uncategorized"
-        action = "needs_categorization"
+        # No tap: the user's remembered choice for this merchant first, then the confident rules.
+        auto = _auto_category(parsed.reason, remembered=_remembered(db, current_user.id, parsed.reason))
+        if auto is not None:
+            bucket, category = auto
+            action = "auto_filed"
+        else:
+            bucket = "Uncategorized"
+            category = "Uncategorized"
+            action = "needs_categorization"
 
     capture_dt = datetime.fromtimestamp(target_ts / 1000.0, tz=timezone.utc)
     txn_date = capture_dt.strftime("%Y-%m-%d")
@@ -288,7 +360,7 @@ def ingest_raw_capture(
         raced_txn = _resolve_existing_by_capture_id(db, current_user.id, payload.capture_id)
         if raced_txn is None:
             raise
-        if _apply_late_category(raced_txn, payload.category):
+        if _apply_late_category(db, raced_txn, payload.category):
             db.commit()
             db.refresh(raced_txn)
         return _build_response_from_txn(
