@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     admin_usernames: str = ""
     llm_provider: str = ""
     chat_public_enabled: bool = False
+    chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
     gemini_paid_service_confirmed: bool = False
     gemini_free_tier_confirmed: bool = False

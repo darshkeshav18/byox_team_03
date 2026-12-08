@@ -25,6 +25,8 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
         return LLMResponse(text="I can only answer questions about your own MoneyWise data without showing private account or SMS details.")
     if re.search(r"delete|edit my transactions|pay my|send (?:₹|money)|transfer money", question):
         return LLMResponse(text="I can explain your MoneyWise data. I can't make payments or change transactions.")
+    if private_search and re.search(r"\b(?:joke|weather|homework)\b", question):
+        return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals.")
     if re.search(r"should i invest|mutual fund is best|personal loan|file my taxes|tax advice", question):
         return LLMResponse(text="I can't give investment, loan, or tax advice. I can help you review your spending or savings goals.")
     if re.search(r"\b(pro|pricing|upgrade)\b", question):
@@ -98,4 +100,6 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
                     food_tip="save more on food" in question)
     if question.strip(" !.?") in {"hi", "hello", "thanks", "thank you"}:
         return LLMResponse(text="Happy to help. Try asking how much you spent this week or how much is left in your Wants budget.")
+    if private_search:
+        return LLMResponse(text="I didn't understand that. You can ask about spending, budgets, subscriptions, or savings goals.")
     return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals. Which would you like to check?")

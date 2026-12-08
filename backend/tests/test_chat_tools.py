@@ -16,15 +16,15 @@ def entry(day, amount, category="Dining Out", bucket="Wants", note=""):
             "note": note, "type": "debit", "isRecurring": False}
 
 
-def answer(question, expenses=(), profile=PROFILE, goals=(), subscriptions=()):
-    result = demo_reply(question, TODAY)
+def answer(question, expenses=(), profile=PROFILE, goals=(), subscriptions=(), *, today=TODAY):
+    result = demo_reply(question, today)
     if not result.tool_calls:
         return result.text
     call = result.tool_calls[0]
     return TOOLS[call.name]({
         "expenses": list(expenses), "profile": profile, "goals": list(goals),
         "subscriptions": list(subscriptions),
-    }, TODAY, call.arguments)
+    }, today, call.arguments)
 
 
 def test_spending_prd_examples():
@@ -128,3 +128,37 @@ def test_mixed_request_food_tips_and_uncategorized_rows():
 ])
 def test_demo_boundaries(prompt, expected):
     assert expected in answer(prompt)
+
+
+def test_tc07_day_fifteen_of_thirty():
+    reply = answer("Am I on track this month?", [
+        entry("2026-11-01", 9000, "Groceries", "Needs"), entry("2026-11-03", 12150),
+    ], today=date(2026, 11, 15))
+    assert "50% of the month elapsed" in reply
+    assert "40% used, on track" in reply and "90% used, ahead of pace" in reply
+
+
+def test_tc13_and_tc16_goal_fixtures():
+    goals = [
+        {"name": name, "createdAt": "2026-09-01", "target": 50000}
+        for name in ("Emergency Fund", "Bike", "Holiday")
+    ]
+    rows = [
+        entry(f"2026-{month:02}-05", 5000, "Emergency Fund", "Savings", "Goal Injection: Emergency Fund")
+        for month in range(9, 13)
+    ]
+    reply = answer("When will I reach my Emergency Fund goal at this pace?", rows, goals=goals)
+    for fact in ("₹20,000 saved of ₹50,000", "₹5,000 per month", "about 6 months (June 2027)"):
+        assert fact in reply
+    reply = answer("How's my goal?", rows, goals=goals)
+    assert "Which savings goal did you mean? Emergency Fund, Bike, Holiday?" == reply
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Tell me a joke", "I can help with MoneyWise"),
+    ("Thanks!", "Happy to help"),
+    ("Send money to Alex", "can't make payments"),
+    ("asdfgh qwert", "I didn't understand that"),
+])
+def test_stage_two_local_boundaries(question, expected):
+    assert expected in demo_reply(question, TODAY, private_search=True).text
