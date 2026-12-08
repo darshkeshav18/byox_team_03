@@ -1,7 +1,7 @@
 # MoneyWise chatbot handoff
 
 - Branch: `codex/chatbot-stage-2`, with `origin/main` integrated through `aca866a`.
-- Last chatbot implementation commit: `180a49e`. Run `git rev-parse HEAD` for the current tip.
+- Last chatbot implementation commit: `d2a2da7`. Run `git rev-parse HEAD` for the current tip.
 - Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
 
 ## Stage 2 review
@@ -28,7 +28,13 @@ The owner reported Gemini 3.5 Flash-Lite limits of 15 RPM, 250,000 TPM and 500 R
 
 Restart the local demo from this branch. Sign in as the seeded `moneywise_demo` admin. Ask “Tell me about my spending”, “tell me about my budget”, “how much money can i spend this month?”, then “no how much money left to spend this month??”. The last two prompts ask which budget to check. Reply “Wants”. The answer starts with “₹8,500 left in your Wants budget this month”. Ask “And how much money do I have left to spend?” to check that a clearly selected bucket carries into the next turn.
 
-Latest verification: 262 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The backend reported `0005_merchant_preferences` as the only Alembic head. Live Gemini and browser review are owner checks before merge.
+Latest verification: 268 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The backend reported `0005_merchant_preferences` as the only Alembic head. Live Gemini and browser review are owner checks before merge.
+
+### Intent classification demo
+
+Ask “Do I have any headroom left in my budget?” and reply “Wants”. The demo returns ₹8,500 left. Say “Actually, Needs?” to switch to ₹15,000 left, or “Aur kitna paisa bacha?” to carry that bucket forward. To see a topic change, ask “What bills am I still paying every month?” The demo reports ₹318. In a separate sequence, ask “How much did Example Cafe cost me this month?” and “Actually, yesterday?” to correct the period while retaining the merchant. Let the index catch up first. The demo allows five messages per rolling minute.
+
+The normal browser demo runs with Gemini off. To test the optional hosted classifier in the browser with the same disposable synthetic ledger, use the silent environment-key block above and replace the final command with `.venv/wsl/bin/python -m backend.chat_demo --gemini-browser --port 8773`. Open localhost on that port, use the seeded admin and accept the synthetic consent. A prompt such as “What keeps coming out automatically?” exercises the hosted fallback. The key stays in the shell, and only the seeded synthetic account is allowlisted.
 
 | PRD area | Local verification |
 |---|---|
