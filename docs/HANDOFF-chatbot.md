@@ -1,7 +1,7 @@
 # MoneyWise chatbot handoff
 
 - Branch: `codex/chatbot-stage-2`, based on `origin/main` at `a43517c`.
-- Last chatbot implementation commit: `21b873d`. Run `git rev-parse HEAD` for the current tip.
+- Last chatbot implementation commit: `d4f6b89`. Run `git rev-parse HEAD` for the current tip.
 - Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
 
 ## Stage 2 review
@@ -23,6 +23,21 @@ For a disposable local evaluation with separate seeded data, run this in WSL fro
 ```
 
 The owner reported Gemini 3.5 Flash-Lite limits of 15 RPM, 250,000 TPM and 500 RPD. The app reserves each call and caps the shared Gemini budget at 10 calls per rolling day. The local suite passed 224 pytest tests, with two PostgreSQL-only cases skipped. All 42 Vitest tests passed. The build passed with a bundle-size warning. Live Gemini evaluation and owner review remain before rollout. No merge or deployment was performed.
+
+## Budget follow-up retest
+
+Restart the local demo from this branch. Sign in as the seeded `moneywise_demo` admin. Ask “Tell me about my spending”, “tell me about my budget”, “how much money can i spend this month?”, then “no how much money left to spend this month??”. The last two prompts ask which budget to check. Reply “Wants”. The answer starts with “₹8,500 left in your Wants budget this month”. Ask “And how much money do I have left to spend?” to check that a clearly selected bucket carries into the next turn.
+
+Latest verification: 229 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The backend reported `0005_merchant_preferences` as the only Alembic head. Live Gemini and browser review are owner checks before merge.
+
+| PRD area | Local verification |
+|---|---|
+| Spending, TC-01–04 | Food totals, Food as a combined top category, exact indexed merchant matching, and no history. TC-03 requires a reliable merchant label. |
+| Budget, subscriptions, and goals, TC-06–16 | Calculations, budget pace, missing setup, unused subscriptions, goal ETA and clarification. The exact budget correction exchange is covered through the signed-in chat API with Gemini off. |
+| Comparisons and help, TC-17–21 | Same-days periods and missing baseline. Approved Settings and Monthly Audit paths were exercised through chat. |
+| Clarification, language, and accuracy, TC-23–25 | Current month default, a ₹6,200 Hinglish fixture and five identical answers on fixed data. Arbitrary paraphrases and full conversational memory are outside this verification. |
+| Deferred | TC-05 and TC-22, pending product decisions about pricing and plans. |
+| Edge cases | Local tests cover off-topic and sensitive prompts, payment and edit refusals, missing data, quote injection, account isolation, and provider fallback. Browser offline and retry presentation (EC-25 and EC-26) still need a manual UI check. EC-18 refuses disclosure without returning account digits. |
 
 ## Done
 
