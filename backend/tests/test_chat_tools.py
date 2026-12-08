@@ -48,6 +48,14 @@ def test_budget_prd_examples():
     assert "₹1,500 over (111% used" in answer("Am I over budget?", [entry("2026-12-01", 15000)])
 
 
+def test_common_paraphrases_reach_the_finance_tools():
+    expenses = [entry("2026-12-12", 6200)]
+    assert "biggest spending category" in answer("Which category cost me the most this month?", expenses)
+    assert "₹6,200" in answer("Show my expenses this month", expenses)
+    assert "Wants:" in answer("How much can I spend this month?", expenses)
+    assert "No subscriptions found" in answer("Show my recurring payments")
+
+
 def test_same_days_and_missing_history():
     rows = [entry("2026-11-14", 15000), entry("2026-11-16", 9000), entry("2026-12-15", 18000)]
     reply = answer("Did I spend more this month than last month?", rows)

@@ -14,7 +14,7 @@ CATEGORIES["travel"] = "Transport"
 
 
 def demo_reply(message: str, today: date, *, private_search: bool = False) -> LLMResponse:
-    question = message.casefold()
+    question = " ".join(message.casefold().replace("’", "'").split())
 
     def tool(tool_name, **arguments):
         return LLMResponse(tool_calls=(ToolCall(tool_name, arguments),))
@@ -37,17 +37,22 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
         return LLMResponse(text="That sounds hard. If you'd like, I can show where your money went this month.")
     if re.search(r"next (month|week)|in the future", question):
         return LLMResponse(text="I can report past and current spending. Try asking what you spent last month.")
-    if "subscription" in question or "recurring charge" in question:
+    if re.search(r"\b(subscription|subscriptions|recurring (?:charge|charges|payments?|bills?))\b", question):
         return tool("subscriptions", unused=bool(re.search(r"unused|not using|forgotten", question)))
     if re.search(r"\b(goal|goals|emergency fund)\b", question):
         name = re.search(r"\bmy (.+?) (?:goal|at this pace)", question)
         return tool("goals", name=name.group(1) if name else "")
-    if re.search(r"budget|on track|\b(wants|needs|savings)\b", question):
+    if re.search(r"budget|on track|\b(wants|needs|savings)\b|how much can i spend", question):
         bucket = next((name for name in ("Needs", "Wants", "Savings") if name.lower() in question), None)
         return tool("budget", bucket=bucket, pace="on track" in question)
     if "available balance" in question:
         return LLMResponse(text="You can check Available Balance on your Dashboard. Try asking how much is left in your Wants budget.")
-    if re.search(r"spend|spent|spending|kharcha|compare|biggest category|save more on food", question):
+    top_category = bool(re.search(
+        r"(?:biggest|largest|highest|top|most) (?:spending )?categor(?:y|ies)|"
+        r"which categor(?:y|ies).{0,30}(?:most|highest)",
+        question,
+    ))
+    if top_category or re.search(r"spend|spent|spending|expenses?|outflows?|kharcha|compare|save more on food", question):
         subject = re.search(
             r"\b(?:spend|spent|spending) (?:on|at) (.+?)"
             r"(?=\s+(?:today|yesterday|(?:this|last) (?:week|month)|in \w+ \d{4})\b|[?!;]|$)",
@@ -88,9 +93,9 @@ def demo_reply(message: str, today: date, *, private_search: bool = False) -> LL
         if merchant:
             return tool("merchant_spending", merchant=merchant, start=start, end=end, compare=compare)
         return tool("spending", start=start, end=end, compare=compare,
-                    top="biggest category" in question,
+                    top=top_category,
                     food=food, category=category_match, recipe=bool(re.search(r"cook|recipe", question)),
                     food_tip="save more on food" in question)
     if question.strip(" !.?") in {"hi", "hello", "thanks", "thank you"}:
         return LLMResponse(text="Happy to help. Try asking how much you spent this week or how much is left in your Wants budget.")
-    return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals. Try asking how much you spent this month.")
+    return LLMResponse(text="I can help with MoneyWise spending, budgets, subscriptions, and goals. Which would you like to check?")

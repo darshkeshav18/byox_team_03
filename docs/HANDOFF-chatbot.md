@@ -46,6 +46,14 @@ Open http://localhost:8765/ and sign in to the disposable account printed in the
 
 The launcher binds to localhost, builds a temporary SQLite database, applies the current migrations only there, and clears the database when the server exits normally. Every launch gets a fresh demo account, ledger, and JWT signing key. The demo uses free-mode local answers with hosted calls disabled. No Google key or billing is needed. Signed-in Vercel and physical APK verification remain owner-run rollout checks.
 
+The demo also includes subscription and savings-goal data. Ask “Show my recurring payments” or “When will I reach my Emergency Fund goal at this pace?” The free-tier path understands supported phrases through MoneyWise's own router. It uses Gemini only for generic task labels when a verified free-tier key is configured.
+
+## Release order
+
+1. Confirm a restorable backup on the intended Neon database. Verify its revision with `python -m alembic current` using `DATABASE_URL_UNPOOLED` set to the direct URL. From `0002_ledger_save`, `python -m alembic upgrade 0004_chat_keyword_search` applies both chatbot revisions. Check the resulting revision before deploying the chatbot code.
+2. Configure the Vercel backend with its pooled URL and `LLM_PROVIDER=gemini_free`. Use an API key from a verified Free Tier Google project with billing disabled for an optional hosted routing test. Keep the paid-service confirmation off and public access off for the admin smoke.
+3. Once the database and configuration are ready, integrate this branch into `main` and verify the Vercel build. Test the signed-in admin in the website and physical APK. The installed APK must point at the deployed MoneyWise site. Turn public chat on after the device and privacy checks.
+
 ## Verification commands
 
 Run from the repository root. The pytest migration test creates its own temporary SQLite database. There is no need to run Alembic against a real database.

@@ -2,7 +2,7 @@
 
 import argparse
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
@@ -42,7 +42,7 @@ def main() -> None:
         import uvicorn
 
         from backend.database import SessionLocal
-        from backend.models import Transaction, User, UserPreferences, UserProfile
+        from backend.models import SavingsGoal, Subscription, Transaction, User, UserPreferences, UserProfile
         from backend.security import hash_password
         from backend.services.chat.chat_logic import month_offset
         from backend.services.chat.usage import IST
@@ -71,6 +71,31 @@ def main() -> None:
                     ("demo-cafe-last", 300, month_offset(today, -1)),
                 )
             ]
+            account.subscriptions = [
+                Subscription(
+                    external_id="demo-stream", name="Example Streaming", cost=199,
+                    billing_date=12, last_used_date=(today - timedelta(days=45)).isoformat(),
+                ),
+                Subscription(
+                    external_id="demo-music", name="Example Music", cost=119,
+                    billing_date=19, last_used_date=(today - timedelta(days=1)).isoformat(),
+                ),
+            ]
+            account.goals = [
+                SavingsGoal(
+                    external_id="demo-goal", name="Emergency Fund", target=30_000,
+                    linked_split_percent=50, created_date=month_offset(today, -2).isoformat(),
+                ),
+            ]
+            account.transactions.extend(
+                Transaction(
+                    external_id=f"demo-goal-{offset}", amount=5_000, txn_type="debit",
+                    bucket="Savings", category="Emergency Fund",
+                    txn_date=month_offset(today, offset).isoformat(),
+                    note="Goal Injection: Emergency Fund", source_type="web",
+                )
+                for offset in (-2, -1)
+            )
             session.add(account)
 
         print(f"Open http://localhost:{args.port}/", flush=True)
