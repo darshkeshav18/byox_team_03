@@ -1,7 +1,7 @@
 # MoneyWise chatbot handoff
 
-- Branch: `codex/chatbot-stage-2`, based on `origin/main` at `a43517c`.
-- Last chatbot implementation commit: `d4f6b89`. Run `git rev-parse HEAD` for the current tip.
+- Branch: `codex/chatbot-stage-2`, with `origin/main` integrated through `aca866a`.
+- Last chatbot implementation commit: `180a49e`. Run `git rev-parse HEAD` for the current tip.
 - Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
 
 ## Stage 2 review
@@ -28,7 +28,7 @@ The owner reported Gemini 3.5 Flash-Lite limits of 15 RPM, 250,000 TPM and 500 R
 
 Restart the local demo from this branch. Sign in as the seeded `moneywise_demo` admin. Ask “Tell me about my spending”, “tell me about my budget”, “how much money can i spend this month?”, then “no how much money left to spend this month??”. The last two prompts ask which budget to check. Reply “Wants”. The answer starts with “₹8,500 left in your Wants budget this month”. Ask “And how much money do I have left to spend?” to check that a clearly selected bucket carries into the next turn.
 
-Latest verification: 229 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The backend reported `0005_merchant_preferences` as the only Alembic head. Live Gemini and browser review are owner checks before merge.
+Latest verification: 262 pytest tests passed, two PostgreSQL-only tests skipped, 42 Vitest tests passed, and the frontend build passed with a bundle-size warning. The backend reported `0005_merchant_preferences` as the only Alembic head. Live Gemini and browser review are owner checks before merge.
 
 | PRD area | Local verification |
 |---|---|
@@ -38,6 +38,8 @@ Latest verification: 229 pytest tests passed, two PostgreSQL-only tests skipped,
 | Clarification, language, and accuracy, TC-23–25 | Current month default, a ₹6,200 Hinglish fixture and five identical answers on fixed data. Arbitrary paraphrases and full conversational memory are outside this verification. |
 | Deferred | TC-05 and TC-22, pending product decisions about pricing and plans. |
 | Edge cases | Local tests cover off-topic and sensitive prompts, payment and edit refusals, missing data, quote injection, account isolation, and provider fallback. Browser offline and retry presentation (EC-25 and EC-26) still need a manual UI check. EC-18 refuses disclosure without returning account digits. |
+
+The routing regression suite exercises the literal wording of all 23 in-scope TC cases with Gemini off. Separate fixtures assert amounts and other answer details. The TC-03 API test uses “How much did I spend on Swiggy?” and verifies the current-month default and exclusion of another account's matching rows. Live Gemini and unseen paraphrases still need their own evaluation.
 
 ## Done
 
