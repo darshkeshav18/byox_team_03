@@ -75,6 +75,28 @@ export function fetchUserData(token) {
   return requestJson('/api/user/data', { method: 'GET' }, token);
 }
 
+export function requestChat(token, message, conversation, consentReceipt) {
+  return requestJson('/api/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, conversation, consentReceipt }),
+    signal: AbortSignal.timeout(10_000),
+  }, token);
+}
+
+export function updateChatConsent(token, accepted) {
+  return requestJson('/api/chat/consent', accepted ? {
+    method: 'PUT',
+    body: JSON.stringify({ adult: true, accepted: true }),
+  } : { method: 'DELETE' }, token);
+}
+
+export function requestChatIndexBatch(token, consentReceipt, signal) {
+  return requestJson('/api/chat/search/index', {
+    method: 'POST',
+    body: JSON.stringify({ consentReceipt }),
+    signal,
+  }, token);
+}
 export function syncUserData(token, payload) {
   return requestJson(
     '/api/user/data',

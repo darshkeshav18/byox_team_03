@@ -19,7 +19,7 @@ from backend.database import (
     normalize_database_url,
     validate_production_safety,
 )
-from backend.routers import admin, auth, budgets, goals, ingest, reports, subscriptions, transactions, user_data
+from backend.routers import admin, auth, budgets, chat, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 
@@ -81,6 +81,7 @@ app.include_router(subscriptions.router)
 app.include_router(ingest.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
+app.include_router(chat.router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])

@@ -24,15 +24,16 @@ from backend.main import app
 from backend.security import hash_password
 
 
-def test_alembic_0001_initial_matches_sqlalchemy_models(tmp_path):
-    """Apply 0001_initial to a fresh DB (and re-run idempotently), asserting zero drift vs SQLAlchemy models."""
+def test_alembic_upgrade_from_baseline_matches_sqlalchemy_models(tmp_path):
+    """Upgrade an isolated baseline database to head, then check the model schema."""
     db_file = tmp_path / "alembic_fresh.db"
     db_url = f"sqlite:///{db_file}"
 
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", db_url)
 
-    # First run builds all tables from baseline 0001_initial
+    command.upgrade(cfg, "0001_initial")
+    command.upgrade(cfg, "0002_ledger_save")
     command.upgrade(cfg, "head")
     # Running a second time is a safe no-op
     command.upgrade(cfg, "head")
@@ -40,9 +41,10 @@ def test_alembic_0001_initial_matches_sqlalchemy_models(tmp_path):
     migrated_engine = create_db_engine(db_url)
     try:
         with migrated_engine.connect() as conn:
+            assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0004_chat_keyword_search"
             mc = MigrationContext.configure(conn)
             diff = compare_metadata(mc, Base.metadata)
-        assert diff == [], f"Schema drift detected between 0001_initial.py and models.py: {diff}"
+        assert diff == [], f"Schema drift detected between Alembic head and models.py: {diff}"
     finally:
         migrated_engine.dispose()
 

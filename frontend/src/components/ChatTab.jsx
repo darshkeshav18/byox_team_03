@@ -8,8 +8,15 @@ import {
   VOICE_COMING_SOON_NOTE,
 } from '../lib/chatClient.js';
 
-export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, onSignInClick }) {
+const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
+const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
+
+export default function ChatTab({
+  isGuest, canChat, chatConsent, chatFreeRouting, chatFailure, onChatConsent,
+  messages, isTyping, onSendMessage, onSignInClick,
+}) {
   const [draft, setDraft] = useState('');
+  const [adult, setAdult] = useState(false);
   const [hitLimitNote, setHitLimitNote] = useState(false);
   const [micNoteVisible, setMicNoteVisible] = useState(false);
 
@@ -50,6 +57,23 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
     );
   }
 
+  if (canChat && !chatConsent) {
+    return (
+      <div id="tab-chat" className="tab-content active chat-tab-root">
+        <div className="chat-guest-wrapper">
+          <div className="card chat-guest-card">
+            <h3>Enable the assistant on this device</h3>
+            <p>{chatFreeRouting
+              ? 'MoneyWise processes your questions and ledger data on its own backend. It may ask Gemini to classify a generic task, such as comparing spending. Google may use those generic requests to improve its services.'
+              : 'Google processes your question and may receive a few redacted excerpts from your own ledger. Google keeps a copy for a limited period under its standard retention terms.'}</p>
+            <label><input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} /> I am 18 or older</label>
+            <button type="button" className="btn btn-primary" disabled={!adult} onClick={() => onChatConsent(true)}>Agree and enable assistant</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const trimmedCheck = validateChatInput(draft);
   const canSend = trimmedCheck.valid && !isTyping;
   const showCounter = draft.length >= 400;
@@ -62,7 +86,9 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
   };
 
   const handleDraftChange = (e) => {
-    const next = clampChatDraft(e.target.value);
+    const next = canChat
+      ? { text: e.target.value, hitLimit: e.target.value.length > MAX_CHAT_CHARS }
+      : clampChatDraft(e.target.value);
     setDraft(next.text);
     setHitLimitNote(next.hitLimit);
     resizeTextarea(e.target);
@@ -70,7 +96,11 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
 
   const submitMessage = (rawText) => {
     const check = validateChatInput(rawText);
-    if (!check.valid || isTyping) return;
+    if (isTyping) return;
+    if (!check.valid) {
+      if (canChat && check.reason === 'empty') onSendMessage('');
+      return;
+    }
     setDraft('');
     setHitLimitNote(false);
     if (textareaRef.current) {
@@ -103,7 +133,7 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
               you today?
             </h2>
             <div className="chat-chips-stack">
-              {SUGGESTION_CHIPS.map((chipText) => (
+              {(canChat ? ADMIN_CHIPS : SUGGESTION_CHIPS).map((chipText) => (
                 <button
                   key={chipText}
                   type="button"
@@ -134,6 +164,9 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
                   )}
                   <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
                     {msg.content}
+                    {!!msg.toolsUsed?.length && (
+                      <div><small>Based on {msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}</small></div>
+                    )}
                   </div>
                 </div>
               );
@@ -156,6 +189,17 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
         )}
 
         <div className="chat-composer-dock">
+          {canChat && <button type="button" className="btn btn-outline" onClick={() => { setAdult(false); onChatConsent(false); }}>Withdraw AI consent</button>}
+          {canChat && chatFailure && (
+            <div role="status" className="chat-composer-meta">
+              <span>{chatFailure.error}</span>
+              {chatFailure.text && (
+                <button type="button" className="btn btn-outline" disabled={isTyping} onClick={() => onSendMessage(chatFailure.text)}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
           {(micNoteVisible || showCounter || hitLimitNote) && (
             <div className="chat-composer-meta">
               {micNoteVisible && (
@@ -182,7 +226,7 @@ export default function ChatTab({ isGuest, messages, isTyping, onSendMessage, on
               id="chat-input-field"
               className="chat-input-field"
               rows={1}
-              maxLength={MAX_CHAT_CHARS}
+              maxLength={canChat ? undefined : MAX_CHAT_CHARS}
               placeholder="Ask me anything..."
               aria-label="Ask me anything"
               value={draft}

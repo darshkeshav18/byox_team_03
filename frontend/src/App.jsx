@@ -35,6 +35,9 @@ import {
   clearSessionStorage,
   fetchMetaConstants,
   fetchUserData,
+  requestChat,
+  requestChatIndexBatch,
+  updateChatConsent,
   getStoredToken,
   loginUser,
   registerUser,
@@ -48,9 +51,10 @@ import {
   formatNumber,
   generateId,
 } from './lib/budgetMath.js';
-import { sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
+import { chatConsentKey, hasChatCapability, redactChatText, sendChatMessage, WELCOME_GREETING } from './lib/chatClient.js';
 import { DEFAULT_INVESTMENT_ASSET_TYPES } from './lib/constants.js';
 import { canSyncLedger, ledgerChanges, ledgerRows } from './lib/ledgerSync.js';
+import { startChatIndexCatchUp } from './lib/chatIndex.js';
 
 const TAB_TITLES = {
   dashboard: 'Financial Dashboard',
@@ -119,6 +123,11 @@ export default function App() {
   const tourBootstrappedRef = useRef(false);
   const [chatMessages, setChatMessages] = useState([]);
   const [chatTyping, setChatTyping] = useState(false);
+  const [chatAccessToken, setChatAccessToken] = useState(null);
+  const [chatConsentReceipt, setChatConsentReceipt] = useState(null);
+  const [chatFreeRouting, setChatFreeRouting] = useState(false);
+  const [chatFailure, setChatFailure] = useState(null);
+  const chatSendingRef = useRef(false);
   const chatEpochRef = useRef(0);
 
   const lastNotifiedTxnIdRef = useRef(
@@ -330,6 +339,9 @@ export default function App() {
     try {
       const data = await fetchUserData(activeToken);
       if (generation !== financeSaveGeneration.current || activeToken !== getStoredToken()) return;
+      setChatAccessToken(data.capabilities?.chat === true ? activeToken : null);
+      setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -398,6 +410,10 @@ export default function App() {
       notifyLoginSuccess(res.access_token);
 
       const data = await fetchUserData(res.access_token);
+      if (getStoredToken() !== res.access_token) return;
+      setChatAccessToken(data.capabilities?.chat === true ? res.access_token : null);
+      setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
+      setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -759,7 +775,48 @@ export default function App() {
     showToast(`Transaction categorized as ${bucket}`, 'success');
   };
 
+  const canChat = hasChatCapability(user, token, chatAccessToken);
+  const consentKey = chatConsentKey(user?.username || '');
+  const chatConsent = Boolean(canChat && chatConsentReceipt && localStorage.getItem(consentKey) === chatConsentReceipt);
+
+  useEffect(() => {
+    if (!chatFreeRouting || !chatConsent) return undefined;
+    return startChatIndexCatchUp((signal) => requestChatIndexBatch(token, chatConsentReceipt, signal));
+  }, [chatFreeRouting, chatConsent, token, chatConsentReceipt]);
+
+  const handleChatConsent = async (accepted) => {
+    try {
+      const result = await updateChatConsent(token, accepted);
+      if (getStoredToken() !== token) return;
+      if (accepted) {
+        localStorage.setItem(consentKey, result.receipt);
+        setChatConsentReceipt(result.receipt);
+      } else {
+        localStorage.removeItem(consentKey);
+        setChatConsentReceipt(null);
+        chatEpochRef.current += 1;
+        setChatMessages([]);
+        setChatTyping(false);
+        setChatFailure(null);
+      }
+    } catch (error) {
+      showToast(error.message || 'Could not update your AI consent. Please try again.', 'warning');
+    }
+  };
+
   const handleSendChatMessage = async (trimmedText) => {
+    if (chatSendingRef.current || (canChat && !chatConsent)) return;
+    if (canChat && !/[\p{L}\p{N}]/u.test(trimmedText)) {
+      setChatFailure({ error: 'What would you like to know about your MoneyWise finances?' });
+      return;
+    }
+    if (!canChat && !trimmedText) return;
+    if (canChat && navigator.onLine === false) {
+      setChatFailure({ error: 'You’re offline. Reconnect to send your message.', text: trimmedText });
+      return;
+    }
+    chatSendingRef.current = true;
+    setChatFailure(null);
     const epoch = chatEpochRef.current;
     const baseHistory =
       chatMessages.length === 0
@@ -769,10 +826,36 @@ export default function App() {
     setChatMessages(baseHistory);
     setChatTyping(true);
     try {
-      const reply = await sendChatMessage(trimmedText, baseHistory);
-      if (chatEpochRef.current !== epoch) return;
+      let reply;
+      if (canChat) {
+        const conversation = chatMessages.slice(-6).map(({ role, content }) => ({
+          role, content: redactChatText(content).slice(0, 600),
+        }));
+        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation, chatConsentReceipt);
+        reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed };
+      } else {
+        reply = await sendChatMessage(trimmedText, baseHistory);
+      }
+      if (chatEpochRef.current !== epoch || (canChat && getStoredToken() !== token)) return;
       setChatMessages((prev) => [...prev, reply]);
+    } catch (error) {
+      if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
+      if (error.status === 401) {
+        handleLogout();
+      } else if (error.status === 403) {
+        setChatConsentReceipt(null);
+        localStorage.removeItem(consentKey);
+        setChatMessages([]);
+        await refreshFromBackend();
+      } else {
+        setChatMessages(chatMessages);
+        const message = error.status && error.status !== 503
+          ? error.message
+          : 'The assistant couldn’t reply. Please try again.';
+        setChatFailure({ error: message, text: trimmedText });
+      }
     } finally {
+      chatSendingRef.current = false;
       if (chatEpochRef.current === epoch) {
         setChatTyping(false);
       }
@@ -1108,6 +1191,11 @@ export default function App() {
           {activeTab === 'chat' && (
             <ChatTab
               isGuest={Boolean(user?.isGuest)}
+              canChat={canChat}
+              chatConsent={chatConsent}
+              chatFreeRouting={chatFreeRouting}
+              chatFailure={chatFailure}
+              onChatConsent={handleChatConsent}
               messages={chatMessages}
               isTyping={chatTyping}
               onSendMessage={handleSendChatMessage}

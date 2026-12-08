@@ -4,7 +4,7 @@ import os
 from collections.abc import Generator
 from functools import lru_cache
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -64,6 +64,18 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 10080  # 7 days
     admin_usernames: str = ""
+    llm_provider: str = ""
+    chat_public_enabled: bool = False
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_paid_service_confirmed: bool = False
+    gemini_free_tier_confirmed: bool = False
+    embeddings_enabled: bool = False
+    chat_daily_cost_microusd: int = Field(default=500_000, gt=0)
+    embedding_daily_cost_microusd: int = Field(default=50_000, gt=0)
+    ai_monthly_cost_microusd: int = Field(default=15_000_000, gt=0)
+    chat_daily_user_limit: int = Field(default=30, gt=0)
+    chat_daily_global_limit: int = Field(default=10, gt=0)
+    chat_minute_user_limit: int = Field(default=5, gt=0)
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(
