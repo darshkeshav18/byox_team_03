@@ -93,6 +93,7 @@ def test_two_calls_and_redaction(client_and_db, mode_settings, monkeypatch):
     def respond(key, method, payload, timeout):
         assert method == "gemini-3.5-flash-lite:generateContent"
         assert 0 < timeout <= 3
+        assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
         calls.append(payload)
         return model_result('{"tool":"subscriptions"}' if len(calls) == 1 else "Here’s what I found. {answer}")
 

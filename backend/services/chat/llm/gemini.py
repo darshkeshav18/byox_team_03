@@ -59,7 +59,7 @@ class GeminiProvider:
                 f"Today's IST date is {datetime.now(IST).date().isoformat()}."
             )}]},
             "contents": contents,
-            "generationConfig": {"maxOutputTokens": OUTPUT_TOKENS, "thinkingConfig": {"thinkingLevel": "low"}},
+            "generationConfig": {"maxOutputTokens": OUTPUT_TOKENS, "thinkingConfig": {"thinkingLevel": "LOW"}},
         }
         if declarations:
             payload["tools"] = [{"functionDeclarations": declarations}]

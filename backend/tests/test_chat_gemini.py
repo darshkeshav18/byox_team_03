@@ -58,6 +58,7 @@ def test_public_chat_requires_consent_and_sends_only_redacted_question(
     assert len(calls) == 1
     method, outbound, timeout = calls[0]
     assert method == "gemini-3.5-flash-lite:generateContent" and 0 < timeout <= 10
+    assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
     assert outbound["contents"] == [{"role": "user", "parts": [{
         "text": "Show spending. My [private detail] and [private address]",
     }]}]

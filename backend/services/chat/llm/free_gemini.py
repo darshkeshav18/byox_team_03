@@ -46,7 +46,7 @@ class FreeGeminiRouter:
             "contents": [{"role": "user", "parts": [{"text": task.value}]}],
             "generationConfig": {
                 "maxOutputTokens": 128,
-                "thinkingConfig": {"thinkingLevel": "low"},
+                "thinkingConfig": {"thinkingLevel": "LOW"},
                 "responseMimeType": "application/json",
                 "responseJsonSchema": {"type": "string", "enum": choices},
             },

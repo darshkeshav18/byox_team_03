@@ -90,7 +90,7 @@ def test_free_chat_exact_wire_payload_and_local_ledger(
         "contents": [{"role": "user", "parts": [{"text": "top_spending_category"}]}],
         "generationConfig": {
             "maxOutputTokens": 128,
-            "thinkingConfig": {"thinkingLevel": "low"},
+            "thinkingConfig": {"thinkingLevel": "LOW"},
             "responseMimeType": "application/json",
             "responseJsonSchema": {"type": "string", "enum": ["top_spending_category", "clarify"]},
         },
