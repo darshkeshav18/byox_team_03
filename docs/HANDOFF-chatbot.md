@@ -1,8 +1,40 @@
 # MoneyWise chatbot handoff
 
-- Branch: `codex/chatbot-stage-2`, with `origin/main` integrated through `aca866a`.
-- Last chatbot implementation commit: `653b9b8`. Run `git rev-parse HEAD` for the current tip.
-- Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
+- Branch: `chatbot-category-edit`, based on `origin/main` at `f0ed080`. Stage 2 is already merged.
+- Feature commit: `38abc1e`. Latest regression commit: `a8da7f6`. Run `git rev-parse HEAD` for the branch tip.
+- Latest Alembic revision: `0006_chat_category_edit`, after `0005_merchant_preferences`. Its upgrade and downgrade use disposable test databases.
+
+## Category edits through chat
+
+The feature is off by default. Keep `CHAT_PUBLIC_ENABLED=false` for admin-only access and set `CHAT_EDIT_ENABLED=true` only in the environment being tested. For local answers use `LLM_PROVIDER=gemini_free` with no Gemini key. The edit itself always uses the local parser.
+
+After building the frontend as below, start the disposable demo in WSL.
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+CHAT_EDIT_ENABLED=true .venv/wsl/bin/python -m backend.chat_demo --port 8776
+```
+
+Open localhost on port 8776, sign in with the synthetic credentials printed by the demo, and consent in AI Assistant. Ask “Move my ₹320 Example Cafe payment today from Wants to Needs.” Check the merchant, date, amount, and the default subcategory in the preview. Select **Confirm change** or type **yes** while the preview is the last assistant message. Check the ledger and budget after confirmation. Ask again using the target bucket to test the no-op, or use the ₹180 expense to test Cancel.
+
+For a later owner-approved rollout, use a backup or restore point and the direct Neon URL. In WSL on the revision-containing checkout, read it into the environment without echoing it. Check that `current` is the intended database and at `0005_merchant_preferences` before running the upgrade.
+
+```bash
+(
+  set +x
+  set -e
+  read -r -s -p 'Direct Neon URL: ' DATABASE_URL_UNPOOLED
+  printf '\n'
+  export DATABASE_URL_UNPOOLED
+  .venv/wsl/bin/python -m alembic current
+  read -r -p 'If the intended direct database is at 0005_merchant_preferences, type upgrade: ' confirm
+  [ "$confirm" = upgrade ]
+  .venv/wsl/bin/python -m alembic upgrade 0006_chat_category_edit
+  .venv/wsl/bin/python -m alembic current
+)
+```
+
+Verification passed with 295 pytest tests, two skipped PostgreSQL-only tests, 44 Vitest tests, and a frontend build. The local Docker engine was unavailable. The feature stays off until the database and owner review are ready. Gemini model pins default to `gemini-3.5-flash-lite` and `gemini-embedding-2`. Startup accepts only these vetted IDs. REST thinking values are uppercase, and the transport classifies failures without logging the key or payload. No live Gemini call is required to review the category feature.
 
 ## Stage 2 review
 
