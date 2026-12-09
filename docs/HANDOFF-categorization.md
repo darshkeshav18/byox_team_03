@@ -282,3 +282,24 @@ Still open (do not assume answers):
   expected to merge first. Toshimah decides the merge order.
 - Do not touch the browser-save or date bugs without approval.
 - End of session: update sections 4 and 5, commit, push.
+
+---
+
+## 7. Production Demo Update (`demo-production`)
+
+Added live classroom demo readiness on `demo-production` (branched from `origin/main` at `f0ed080`), keeping all chat code untouched and keeping Alembic head cleanly at `0005_merchant_preferences` (compatible with Workstream A's pending `0006_chat_category_edit`):
+
+- **Idempotent Demo Account Seeder & Reset CLI (`backend/demo_seed.py`):**
+  - Run with direct Neon URL `DATABASE_URL_UNPOOLED` (prompts silently via `getpass` when omitted; refuses `-pooler.` URLs unless local `--allow-sqlite`):
+    ```powershell
+    python -m backend.demo_seed --reset
+    ```
+  - Prompts interactively for username & hidden password (never committed to repo). Seeds current & prior IST month transactions across Needs, Wants, Savings, credit income, `Example Cafe` (`₹500` current month, `₹300` prior month for Chatbot), `Example Streaming` / `Example Music` subscriptions, `Emergency Fund` goal + injections, `Nifty 50 Index SIP` investment, `kaveri dairy` preference, `BLINKITCOMMERCE` (`Suggested: Groceries 75%`), `Campus Cafe Refno ...` uncategorized, `BESCOM Power` (`₹1,450` vs `₹1,485` mismatch in `demo_statement.csv`), and cash `Local Fruit Market (Cash)`.
+- **Gated Classroom Demo Endpoints & Panel (`backend/routers/demo.py`, `DemoCapturePanel.jsx`):**
+  - Strictly gated server-side by `DEMO_MODE_ENABLED=true` and `DEMO_ALLOWED_USERNAMES=<demo_username>`, exposed via `UserDataResponse.demoMode` (leaving `UserCapabilities` untouched for Workstream A). Non-allowlisted real users get `demoMode: false` and `403` on `/api/demo/*`; guests get `401`.
+  - Presets submit real `POST /api/ingest` calls under the presenter's JWT across HDFC, SBI, Canara, Union Bank, and SuperMoney formats, plus duplicate-replay and `POST /api/demo/reset`.
+  - Early-morning `00:00–05:29 IST` clicks use `buildDemoIngestTimestamp()` to stay on today's IST ledger date without altering global `backend/routers/ingest.py` UTC behavior.
+- **CSV Statement Verification (`backend/routers/statements.py`, `StatementVerifyModal.jsx`):**
+  - `POST /api/statements/preview` & `POST /api/statements/apply` enforce `1 MB` / `2,000` row Vercel serverless limits with JSON transport (no `python-multipart` needed).
+  - Matches [demo_statement.csv](../shared/fixtures/statements/demo_statement.csv) (exact, 1-day gap, amount mismatch `BESCOM Power`, statement-only `NAMMA METRO CARD TOPUP`, ledger-only cash item), applies only after approval with `rowVersion` optimistic locking, renders `Verified` / `Corrected` pills in `ExpensesTab`, and downloads a formula-injection-safe CSV.
+- **One-Page Presenter Guide:** See [DEMO-SCRIPT.md](./DEMO-SCRIPT.md).
