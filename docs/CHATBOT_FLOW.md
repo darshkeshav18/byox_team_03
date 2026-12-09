@@ -116,6 +116,6 @@ After consent in the free-routing mode, `App.jsx` starts [`frontend/src/lib/chat
 | Fake or local-only chat | None | Provider selection, key and consent flags decide which path is enabled |
 
 Keep `GEMINI_API_KEY` server-side. `LLM_PROVIDER` selects a mode, and Free and paid confirmations plus consent control which hosted path can run. `gemini_http.py:gemini_post()` uses the Gemini Developer API with the key in the authentication header and redirects disabled. After PR #5, the adapters use uppercase REST thinking values and the transport distinguishes safe error categories.
-# Gemini 4 Hydrogen skill routing
+# Gemini 3.5 Flash-Lite skill routing
 
-When `GEMINI_CHAT_MODEL=gemini-4-hydrogen` and `LLM_PROVIDER=gemini_free`, the guarded text route attempts one LLM skill proposal before processing a normal eligible question. It sends a skill index and redacted user text only. The server validates the proposal and renders the reply. Local classification handles failed or ineligible calls. The category preview and explicit confirmation still run on the server. The older mode traces below describe the compatibility paths. [Skill flow and configuration](CHATBOT_SKILLS_DESIGN.md)
+With `GEMINI_CHAT_MODEL=gemini-3.5-flash-lite`, `LLM_PROVIDER=gemini_free`, and `CHAT_SKILLS_ENABLED=true`, the guarded text route attempts one skill proposal for eligible questions. It sends a skill index and redacted user text only. The server validates the proposal and renders the reply. Local classification handles failed or ineligible calls. Explicit category previews and confirmations run on the server. Earlier traces in this guide describe the compatibility paths. [Skill flow and configuration](CHATBOT_SKILLS_DESIGN.md)

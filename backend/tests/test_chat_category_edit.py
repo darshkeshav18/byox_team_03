@@ -332,6 +332,7 @@ def test_reported_browser_conversation_and_reference(flow):
 
 def test_local_list_caps_rows_and_never_calls_provider(flow, monkeypatch):
     from backend.routers import chat as router
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "false")
 
     client, _, owner, _, seed, ask, _, _ = flow
     other = admin(client, flow[1], "category_other")
@@ -374,6 +375,7 @@ def test_ledger_rows_never_enter_later_hosted_history(flow, monkeypatch, provide
     import json
 
     from backend.services.chat.llm import gemini, text_gemini
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "false")
 
     client, _, owner, _, seed, ask, _, _ = flow
     seed(note="Merchant: Confidential Example Shop", amount=132.19)

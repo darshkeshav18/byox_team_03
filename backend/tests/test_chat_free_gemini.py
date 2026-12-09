@@ -18,6 +18,7 @@ from backend.tests.test_phase2_auth_sync import client_and_db
 
 @pytest.fixture()
 def free_settings(monkeypatch):
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "false")
     monkeypatch.setenv("LLM_PROVIDER", "gemini_free")
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("CHAT_PUBLIC_ENABLED", "true")

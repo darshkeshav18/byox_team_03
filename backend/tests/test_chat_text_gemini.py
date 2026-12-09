@@ -24,6 +24,7 @@ def mode_settings(monkeypatch):
         "CHAT_TEXT_ALLOWLIST": "sammie_b",
         "CHAT_PUBLIC_ENABLED": "false",
         "CHAT_DAILY_GLOBAL_LIMIT": "10",
+        "CHAT_SKILLS_ENABLED": "false",
     }.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
@@ -56,9 +57,10 @@ def model_result(text):
     return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
 
 
-def test_hydrogen_routes_once_then_uses_local_fallback(client_and_db, mode_settings, monkeypatch):
+def test_flash_lite_routes_once_then_uses_local_fallback(client_and_db, mode_settings, monkeypatch):
     client, sessions = client_and_db
-    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "true")
     get_settings.cache_clear()
     headers = admin(client, sessions, "sammie_b")
     receipt = grant(client, headers, "synthetic")
@@ -85,7 +87,43 @@ def test_hydrogen_routes_once_then_uses_local_fallback(client_and_db, mode_setti
         fallback = chat(client, headers, receipt, "Can I export to Excel?")
         assert fallback.status_code == 200
         assert "Monthly Audit" in fallback.json()["reply"]
-    assert calls == ["gemini-4-hydrogen:generateContent"] * 3
+    assert calls == ["gemini-3.5-flash-lite:generateContent"] * 3
+
+
+@pytest.mark.parametrize(("question", "skill", "slots", "tool", "expected"), [
+    ("What did I spend on food last week?", "spending_summary", {"category": "Food"}, "spending", "No transactions yet"),
+    ("How much did I spend on food in March 2019?", "spending_summary", {}, "spending", "01 Mar 2019"),
+    ("How much did I spend on Swiggy?", "merchant_spending", {"merchant": "Swiggy"}, "merchant_spending", "exact merchant label"),
+    ("How much is left in my Wants budget?", "budget_status", {"bucket": "Wants"}, "budget", "budget"),
+    ("Which subscriptions am I not using?", "subscriptions", {}, "subscriptions", "No subscriptions found"),
+    ("When will I reach my Bike goal?", "goals", {"goal": "Bike"}, "goals", "set any savings goals"),
+    ("Compare with last month", "compare_periods", {}, "spending", "No transactions yet"),
+    ("How do I change my 50/30/20 split?", "help", {}, "help", "Save Split Allocations"),
+    ("How do I export to Excel?", "help", {}, "help", "PowerPoint"),
+    ("Is mahine food pe kitna kharcha hua?", "spending_summary", {"category": "Food"}, "spending", "No transactions yet"),
+])
+def test_prd_skill_categories_through_flash_lite(
+    client_and_db, mode_settings, monkeypatch, question, skill, slots, tool, expected,
+):
+    client, sessions = client_and_db
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+    get_settings.cache_clear()
+    headers = admin(client, sessions, "sammie_b")
+    receipt = grant(client, headers, "synthetic")
+    calls = []
+
+    def respond(_key, method, _payload, _timeout):
+        calls.append(method)
+        return model_result(json.dumps({"skill": skill, "slots": slots, "confidence": 0.99,
+                                        "needs_clarification": False, "clarification_question": None}))
+
+    monkeypatch.setattr(text_gemini, "gemini_post", respond)
+    result = chat(client, headers, receipt, question)
+    assert result.status_code == 200
+    assert result.json()["toolsUsed"] == [tool]
+    assert expected in result.json()["reply"]
+    assert calls == ["gemini-3.5-flash-lite:generateContent"]
 
 
 def test_guard_refreshes_policy_and_consent(client_and_db, mode_settings, monkeypatch):

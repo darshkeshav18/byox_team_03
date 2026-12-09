@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     llm_provider: str = ""
     chat_public_enabled: bool = False
     chat_edit_enabled: bool = False
+    chat_skills_enabled: bool = True
     chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
     gemini_chat_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] = GEMINI_CHAT_MODEL_DEFAULT

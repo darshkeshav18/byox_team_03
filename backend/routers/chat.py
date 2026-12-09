@@ -21,7 +21,7 @@ from backend.services.chat.category_edit import (
     begin_edit, clear_pending, preview_reference, resolve_action, select_candidate, typed_confirmation,
 )
 from backend.services.chat.category_matching import (
-    CONFIRM, DATE, UNSAFE, UNSUPPORTED_WRITE, EditQuery, date_range_for, looks_like_edit, parse_edit,
+    CONFIRM, DATE, EDIT, UNSAFE, UNSUPPORTED_WRITE, EditQuery, date_range_for, looks_like_edit, parse_edit,
 )
 from backend.services.chat.classification import classify, fallback
 from backend.services.chat.ledger_listing import list_transactions
@@ -228,12 +228,14 @@ def _call_text(db, user_id, receipt, mode, deadline, operation):
     return (result if in_time else None), False
 
 
-def _execute_read_skill(proposal, db, user, receipt, message, today):
+def _execute_read_skill(proposal, db, user, receipt, message, today, local):
     skill = SKILLS[proposal.skill]
     tool = skill.allowed_tools[0]
     slots = proposal.slots
     period = slots.get("period", "this month")
     if tool == "category_preview":
+        return None
+    if local.tool_calls and local.tool_calls[0].name != tool:
         return None
     if proposal.needs_clarification or tool == "clarification":
         return {"reply": "What should I check: transactions, spending, budget, subscriptions, or goals?", "toolsUsed": []}
@@ -275,6 +277,13 @@ def _execute_read_skill(proposal, db, user, receipt, message, today):
             args["remaining_first"] = slots.get("budget_view") == "remaining"
         if tool == "goals":
             args["name"] = slots.get("goal", "")
+        if local.tool_calls and local.tool_calls[0].name == tool:
+            local_args = local.tool_calls[0].arguments
+            if tool == "spending":
+                # Calendar years and monetary details are deliberately masked on the wire.
+                args = {**args, **local_args}
+            elif tool in {"goals", "subscriptions", "budget"}:
+                args.update({key: value for key, value in local_args.items() if value not in (None, "")})
         data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions"})
         reply = TOOLS[tool](data, today, args)
     return {"reply": reply[:600], "toolsUsed": [tool]}
@@ -364,11 +373,11 @@ def chat(
     reference = re.match(r"(?:change|edit|move|make|mark) (?:it|that(?: one)?|the last one)\b", normalized)
     correct_bucket = bool(followup_bucket and payload.previousEdit and payload.previousEdit == payload.editReference)
     refers_to_row = bool((reference and payload.editReference) or correct_bucket)
-    hydrogen = settings.gemini_chat_model == "gemini-4-hydrogen" and uses_free_routing(settings)
-    mode = chat_text_mode(current_user, settings) if hydrogen else ""
+    skills_enabled = settings.chat_skills_enabled and uses_free_routing(settings)
+    mode = chat_text_mode(current_user, settings) if skills_enabled else ""
     proposal = None
     skill_usage_id = None
-    if hydrogen:
+    if skills_enabled:
         try:
             skill_usage_id = reserve_slot(
                 db, current_user.id, settings, receipt=payload.consentReceipt, apply_global_chat_limit=False,
@@ -376,14 +385,20 @@ def chat(
         except OperationalError:
             db.rollback()
             raise ApiError(503, BUSY_MESSAGE) from None
-    if (mode and not UNSUPPORTED_WRITE.match(normalized) and classification.intent != "refusal"
+    local_history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
+    preliminary = demo_reply(normalized, today, private_search=True, history=local_history) if skills_enabled else None
+    fixed_policy_reply = bool(preliminary and preliminary.text.startswith((
+        "I can only", "I can report past", "I can't give", "That sounds hard.", "You can check Available Balance",
+    )))
+    if (mode and not fixed_policy_reply and classification.intent not in {"refusal", "edit_category"}
+            and not (followup or refers_to_row) and not UNSUPPORTED_WRITE.match(normalized)
             and not CONFIRM.fullmatch(normalized) and not (ordinal and payload.editReference)):
         proposal, _ = _call_text(
             db, current_user.id, payload.consentReceipt, mode, deadline,
             lambda key, timeout: route_skill(key, message, payload.conversation, timeout),
         )
     routed_edit = bool(proposal and proposal.skill == "edit_transaction_category"
-                       and not UNSAFE.search(normalized))
+                       and EDIT.search(normalized) and not UNSAFE.search(normalized))
     if looks_like_edit(normalized) or routed_edit or followup or refers_to_row or CONFIRM.fullmatch(normalized) or (ordinal and payload.editReference):
         if not settings.chat_edit_enabled:
             return {"reply": "Chat category editing is currently unavailable.", "toolsUsed": [], "editLocal": True}
@@ -425,8 +440,12 @@ def chat(
         _category_lock(db, current_user.id, consent.receipt)
         clear_pending(db, current_user.id)
         db.commit()
+    if fixed_policy_reply:
+        db.get(ChatUsage, skill_usage_id).status = "ok"
+        db.commit()
+        return {"reply": preliminary.text, "toolsUsed": []}
     if proposal is not None and proposal.skill != "edit_transaction_category":
-        result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today)
+        result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary)
         if result is not None:
             db.get(ChatUsage, skill_usage_id).status = "ok"
             db.commit()
@@ -476,7 +495,7 @@ def chat(
                 }
                 local_answer = demo_reply(f"{canonical[classification.intent]} {normalized}" if classification.intent not in {"small_talk", "out_of_scope"} else canonical[classification.intent], today, private_search=True)
             response = local_answer
-            if mode and not hydrogen and local_answer.text == UNKNOWN_REPLY:
+            if mode and not skills_enabled and local_answer.text == UNKNOWN_REPLY:
                 routed, quota_exhausted = _call_text(
                     db, user_id, payload.consentReceipt, mode, deadline,
                     lambda key, timeout: route_question(key, message, public_history, today, timeout),
@@ -485,7 +504,7 @@ def chat(
                     response = LLMResponse(tool_calls=(routed,))
                 elif routed:
                     response = LLMResponse(text="Which shop and date range would you like me to check?")
-            elif not mode and not hydrogen:
+            elif not mode and not skills_enabled:
                 response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
             history = [{"role": turn.role, "content": redact(turn.content)} for turn in public_history]
@@ -513,7 +532,7 @@ def chat(
                             arguments[field] = date.fromisoformat(arguments[field])
                 reply = handler(data, today, arguments)
             tools_used.append(request.name)
-            if mode and not hydrogen and reply and len(reply) <= 565:
+            if mode and not skills_enabled and reply and len(reply) <= 565:
                 snippets = []
                 if request.name == "help":
                     snippets = [match["answer"][:200] for match in answers[:3]]
