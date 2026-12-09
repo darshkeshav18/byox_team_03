@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from backend.services.chat.chat_logic import month_offset, redact
 from backend.services.chat.gemini_http import ProviderError, gemini_post
-from backend.services.chat.llm.gemini import CHAT_MODEL
+from backend.database import get_settings
 from backend.services.chat.llm.base import ToolCall
 from backend.services.chat.intents import bucket_names
 
@@ -35,7 +35,7 @@ def _request(key, instruction, data, timeout, *, json_output=False):
     }
     if json_output:
         payload["generationConfig"]["responseMimeType"] = "application/json"
-    result = gemini_post(key, f"{CHAT_MODEL}:generateContent", payload, timeout)
+    result = gemini_post(key, f"{get_settings().gemini_chat_model}:generateContent", payload, timeout)
     try:
         candidate = result["candidates"][0]
         if candidate.get("finishReason", "STOP") != "STOP":

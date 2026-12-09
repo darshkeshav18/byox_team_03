@@ -29,3 +29,29 @@ def test_transport_timeout_does_not_forward_exception_text(monkeypatch):
         gemini_post("synthetic", "example", {}, 2)
     assert caught.value.category == "timeout"
     assert "Sensitive" not in str(caught.value)
+
+
+@pytest.mark.parametrize(("name", "rejected"), [
+    ("GEMINI_CHAT_MODEL", "gemini-2.5-flash"),
+    ("GEMINI_CHAT_MODEL", "unknown-model"),
+    ("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2-preview"),
+])
+def test_settings_reject_unapproved_model_at_startup(monkeypatch, name, rejected):
+    from pydantic import ValidationError
+    from backend.database import Settings
+
+    monkeypatch.setenv(name, rejected)
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+    assert name.lower() in str(error.value)
+    assert rejected not in str(error.value)
+
+
+def test_settings_accept_pinned_models(monkeypatch):
+    from backend.database import Settings
+
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
+    settings = Settings(_env_file=None)
+    assert settings.gemini_chat_model == "gemini-3.5-flash-lite"
+    assert settings.gemini_embedding_model == "gemini-embedding-2"

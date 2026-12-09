@@ -4,11 +4,11 @@ import hashlib
 from math import isfinite
 from typing import Protocol
 
-from backend.database import Settings
+from backend.database import GEMINI_EMBEDDING_MODEL_DEFAULT, Settings
 from backend.services.chat.chat_logic import redact
 from backend.services.chat.gemini_http import ProviderError, gemini_post
 
-EMBEDDING_MODEL = "gemini-embedding-2"
+EMBEDDING_MODEL = GEMINI_EMBEDDING_MODEL_DEFAULT
 DIMENSIONS = 1536
 EMBEDDING_BATCH_SIZE = 50
 EMBEDDING_BATCH_INPUT = 8000
@@ -26,7 +26,7 @@ class FakeEmbedder:
         ]
 
 
-def embedding_requests(documents: list[str], *, query: bool) -> list[dict]:
+def embedding_requests(documents: list[str], *, query: bool, model: str = EMBEDDING_MODEL) -> list[dict]:
     if len(documents) > EMBEDDING_BATCH_SIZE:
         raise ProviderError("Embedding batch exceeds its document limit")
     prefix = "task: search result | query: " if query else "title: none | text: "
@@ -34,21 +34,22 @@ def embedding_requests(documents: list[str], *, query: bool) -> list[dict]:
     if sum(len(value.encode()) for value in texts) > EMBEDDING_BATCH_INPUT:
         raise ProviderError("Embedding batch exceeds its input budget")
     return [
-        {"model": f"models/{EMBEDDING_MODEL}", "outputDimensionality": DIMENSIONS,
+        {"model": f"models/{model}", "outputDimensionality": DIMENSIONS,
          "content": {"parts": [{"text": value}]}}
         for value in texts
     ]
 
 
 class GeminiEmbedder:
-    def __init__(self, key: str):
+    def __init__(self, key: str, model: str = EMBEDDING_MODEL):
         self._key = key
+        self._model = model
 
     def embed(self, documents: list[str], timeout: float, *, query: bool = False) -> list[list[float]]:
-        requests = embedding_requests(documents, query=query)
+        requests = embedding_requests(documents, query=query, model=self._model)
         if not requests:
             return []
-        result = gemini_post(self._key, f"{EMBEDDING_MODEL}:batchEmbedContents", {"requests": requests}, timeout)
+        result = gemini_post(self._key, f"{self._model}:batchEmbedContents", {"requests": requests}, timeout)
         try:
             vectors = [entry["values"] for entry in result["embeddings"]]
             if len(vectors) != len(requests) or any(
@@ -69,5 +70,5 @@ def get_embedder(settings: Settings) -> Embedder | None:
         return FakeEmbedder()
     key = settings.gemini_api_key.get_secret_value().strip()
     if provider == "gemini" and settings.gemini_paid_service_confirmed and key:
-        return GeminiEmbedder(key)
+        return GeminiEmbedder(key, settings.gemini_embedding_model)
     return None

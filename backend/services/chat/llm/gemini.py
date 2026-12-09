@@ -3,12 +3,13 @@
 import json
 from datetime import datetime
 
+from backend.database import GEMINI_CHAT_MODEL_DEFAULT
 from backend.services.chat.chat_logic import redact
 from backend.services.chat.gemini_http import ProviderError, gemini_post
 from backend.services.chat.llm.base import LLMResponse, ToolCall
 from backend.services.chat.usage import IST
 
-CHAT_MODEL = "gemini-3.5-flash-lite"
+CHAT_MODEL = GEMINI_CHAT_MODEL_DEFAULT
 INPUT_TOKENS = 2500
 OUTPUT_TOKENS = 350
 # Standard rates expressed in tenths of one micro-dollar per token.
@@ -30,8 +31,9 @@ _TOOL_PARAMETERS = {
 
 
 class GeminiProvider:
-    def __init__(self, key: str):
+    def __init__(self, key: str, model: str = CHAT_MODEL):
         self._key = key
+        self._model = model
 
     def complete(self, messages: list[dict], tools: set[str], timeout: float) -> LLMResponse:
         declarations = []
@@ -68,7 +70,7 @@ class GeminiProvider:
             contents.pop(0)
         if len(json.dumps(payload, ensure_ascii=False).encode()) > INPUT_TOKENS:
             raise ProviderError("Gemini request exceeded the input budget")
-        result = gemini_post(self._key, f"{CHAT_MODEL}:generateContent", payload, timeout)
+        result = gemini_post(self._key, f"{self._model}:generateContent", payload, timeout)
         try:
             candidates = result.get("candidates", [])
             parts = candidates[0]["content"]["parts"] if candidates else []

@@ -3,12 +3,16 @@
 import os
 from collections.abc import Generator
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
+
+GEMINI_CHAT_MODEL_DEFAULT = "gemini-3.5-flash-lite"
+GEMINI_EMBEDDING_MODEL_DEFAULT = "gemini-embedding-2"
 
 _WEAK_JWT_SECRETS = {
     "",
@@ -69,6 +73,8 @@ class Settings(BaseSettings):
     chat_edit_enabled: bool = False
     chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
+    gemini_chat_model: Literal["gemini-3.5-flash-lite"] = GEMINI_CHAT_MODEL_DEFAULT
+    gemini_embedding_model: Literal["gemini-embedding-2"] = GEMINI_EMBEDDING_MODEL_DEFAULT
     gemini_paid_service_confirmed: bool = False
     gemini_free_tier_confirmed: bool = False
     embeddings_enabled: bool = False
@@ -83,6 +89,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        hide_input_in_errors=True,
         extra="ignore",
         populate_by_name=True,
     )
