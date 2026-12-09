@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
+import { CheckCircle2, Download, Edit3, FileSpreadsheet, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getStoredToken } from '../lib/api.js';
 import {
+  buildVerifiedCsv,
   CATEGORY_REMEMBERED_EVENT,
   categoryInfoRequestKey,
   fetchCategoryInfo,
@@ -11,7 +12,10 @@ import {
   rememberCategory,
   rememberableMerchant,
   suggestionForRow,
+  verificationStatusForRow,
 } from '../lib/categorizationApi.js';
+import DemoCapturePanel from './DemoCapturePanel.jsx';
+import StatementVerifyModal from './StatementVerifyModal.jsx';
 import TourTooltip from './TourTooltip.jsx';
 
 export default function ExpensesTab({
@@ -19,6 +23,12 @@ export default function ExpensesTab({
   onOpenExpenseModal,
   onDeleteExpense,
   onApplySuggestedCategory,
+  demoEnabled = false,
+  verificationMap = {},
+  onRefreshLedger,
+  onResetDemo,
+  onApplyVerification,
+  onShowToast,
   activeTourStep,
   onDismissTourStep,
 }) {
@@ -32,6 +42,26 @@ export default function ExpensesTab({
   const [doNotRemember, setDoNotRemember] = useState({});
   const [rememberedTick, setRememberedTick] = useState(0);
   const [confirmingId, setConfirmingId] = useState(null);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+
+  const hasToken = typeof localStorage !== 'undefined' && Boolean(getStoredToken());
+  const verifiedCount = useMemo(
+    () => expenses.filter((exp) => Boolean(verificationStatusForRow(exp, verificationMap))).length,
+    [expenses, verificationMap],
+  );
+
+  const handleDownloadVerifiedCsv = () => {
+    const csv = buildVerifiedCsv(expenses, verificationMap);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'moneywise-verified-statement.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   // A remembered category can change the suggestions of other rows, so fetch again after one is saved.
   useEffect(() => {
@@ -131,6 +161,16 @@ export default function ExpensesTab({
 
   return (
     <div id="tab-expenses" className="tab-content active">
+      {demoEnabled && (
+        <DemoCapturePanel
+          demoEnabled={demoEnabled}
+          onAfterCapture={onRefreshLedger}
+          onAfterReset={onResetDemo}
+          onOpenVerifyModal={() => setVerifyModalOpen(true)}
+          onShowToast={onShowToast}
+        />
+      )}
+
       <div className="card ledger-panel" style={{ minHeight: '550px' }}>
         <div className="ledger-header has-tour-tooltip">
           <div>
@@ -145,6 +185,28 @@ export default function ExpensesTab({
             <button type="button" className="btn btn-primary" onClick={() => onOpenExpenseModal(null)}>
               <Plus style={{ width: '16px' }} /> Log Transaction
             </button>
+
+            {hasToken && onApplyVerification && (
+              <button
+                type="button"
+                id="btn-verify-statement-csv"
+                className="btn btn-secondary"
+                onClick={() => setVerifyModalOpen(true)}
+              >
+                <FileSpreadsheet style={{ width: '15px' }} /> Verify CSV
+              </button>
+            )}
+
+            {hasToken && verifiedCount > 0 && (
+              <button
+                type="button"
+                id="btn-download-verified-csv"
+                className="btn btn-secondary"
+                onClick={handleDownloadVerifiedCsv}
+              >
+                <Download style={{ width: '15px' }} /> Download Verified CSV ({verifiedCount})
+              </button>
+            )}
 
             <select
               id="filter-transaction-type"
@@ -234,6 +296,15 @@ export default function ExpensesTab({
                             Auto
                           </span>
                         )}
+                        {verificationStatusForRow(exp, verificationMap) && (
+                          <span
+                            className={`verify-status-tag verify-${verificationStatusForRow(exp, verificationMap).toLowerCase()}`}
+                            title="Verified against uploaded bank statement CSV"
+                          >
+                            <CheckCircle2 size={10} aria-hidden="true" />{' '}
+                            {verificationStatusForRow(exp, verificationMap)}
+                          </span>
+                        )}
                         {exp.isRecurring && (
                           <span className="recurring-indicator" title="Recurring">
                             <Repeat style={{ width: '10px' }} />
@@ -250,7 +321,15 @@ export default function ExpensesTab({
                         )}
                         {suggestion && (
                           <div className="suggested-category" title={suggestion.reason}>
-                            <span className="suggested-category-label">Suggested: {suggestion.category}</span>
+                            <span className="suggested-category-label">
+                              Suggested: {suggestion.category}
+                              {typeof suggestion.confidence === 'number'
+                                ? ` (${Math.round(suggestion.confidence * 100)}%)`
+                                : ''}
+                            </span>
+                            {suggestion.reason && (
+                              <span className="suggested-reason-text">{suggestion.reason}</span>
+                            )}
                             {onApplySuggestedCategory && (
                               <button
                                 type="button"
@@ -329,6 +408,14 @@ export default function ExpensesTab({
           </div>
         )}
       </div>
+
+      <StatementVerifyModal
+        isOpen={verifyModalOpen}
+        onClose={() => setVerifyModalOpen(false)}
+        demoEnabled={demoEnabled}
+        onApplied={onApplyVerification}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

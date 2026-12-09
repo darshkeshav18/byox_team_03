@@ -128,6 +128,8 @@ export default function App() {
   const [chatTextMode, setChatTextMode] = useState('');
   const [chatFreeRouting, setChatFreeRouting] = useState(false);
   const [chatFailure, setChatFailure] = useState(null);
+  const [demoEnabled, setDemoEnabled] = useState(false);
+  const [verificationMap, setVerificationMap] = useState({});
   const chatSendingRef = useRef(false);
   const chatEpochRef = useRef(0);
 
@@ -344,6 +346,7 @@ export default function App() {
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
       setChatTextMode(data.capabilities?.chatTextMode || '');
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
+      setDemoEnabled(data.demoMode === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -417,6 +420,8 @@ export default function App() {
       setChatConsentReceipt(data.capabilities?.chatConsentReceipt || null);
       setChatTextMode(data.capabilities?.chatTextMode || '');
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
+      setDemoEnabled(data.demoMode === true);
+      setVerificationMap({});
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
       setSubscriptions(data.subscriptions || []);
@@ -466,6 +471,8 @@ export default function App() {
     setExpenses([]);
     setSubscriptions([]);
     setGoals([]);
+    setDemoEnabled(false);
+    setVerificationMap({});
     setPreferences(initPrefs);
     persistLocal({ user: nextUser, expenses: [], subscriptions: [], goals: [], preferences: initPrefs });
     showToast('Guest mode initialized', 'info');
@@ -490,6 +497,8 @@ export default function App() {
     setExpenses([]);
     setSubscriptions([]);
     setGoals([]);
+    setDemoEnabled(false);
+    setVerificationMap({});
     setActiveTab('dashboard');
     showToast('Signed out', 'info');
   };
@@ -566,6 +575,27 @@ export default function App() {
     const nextExpenses = expenses.map((x) => (x.id === id ? { ...x, bucket, category } : x));
     if (!await commitFinanceData({ nextExpenses })) return;
     showToast(`Categorized as ${category}`, 'success');
+  };
+
+  const handleApplyVerification = async (applyRes) => {
+    if (!applyRes) return;
+    const nextRows = ledgerRows(applyRes.expenses || []);
+    setExpenses(nextRows);
+    persistLocal({ expenses: nextRows });
+    setVerificationMap((prev) => {
+      const next = { ...prev };
+      (applyRes.appliedStatuses || []).forEach((item) => {
+        if (item?.ledgerId) {
+          next[item.ledgerId] = { rowVersion: item.rowVersion, status: item.status };
+        }
+      });
+      return next;
+    });
+  };
+
+  const handleResetDemo = async () => {
+    setVerificationMap({});
+    await refreshFromBackend();
   };
 
   const handleSaveSubscription = async (payload) => {
@@ -1124,6 +1154,12 @@ export default function App() {
               onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
               onDeleteExpense={handleDeleteExpense}
               onApplySuggestedCategory={handleApplySuggestedCategory}
+              demoEnabled={demoEnabled}
+              verificationMap={verificationMap}
+              onRefreshLedger={refreshFromBackend}
+              onResetDemo={handleResetDemo}
+              onApplyVerification={!user?.isGuest ? handleApplyVerification : undefined}
+              onShowToast={showToast}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
             />

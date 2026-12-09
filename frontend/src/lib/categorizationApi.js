@@ -130,3 +130,160 @@ export async function rememberCategory(token, { ledgerId, bucket, category } = {
     return false;
   }
 }
+
+export const MAX_STATEMENT_CSV_BYTES = 1_048_576;
+
+/**
+ * Compute an ingest timestamp in epoch ms safe for IST classroom demos without
+ * mutating global server UTC capture-date rules: keeps monotonic +6s spacing so
+ * sequential clicks never hit the 5s dedupe window accidentally, and shifts early-morning
+ * 00:00-05:29 IST captures onto the same IST calendar day.
+ */
+export function buildDemoIngestTimestamp(lastSentMs = 0, nowMs = Date.now()) {
+  const istOffsetMs = 330 * 60 * 1000;
+  const istNow = new Date(nowMs + istOffsetMs);
+  const utcDate = new Date(nowMs).toISOString().slice(0, 10);
+  const istDate = istNow.toISOString().slice(0, 10);
+  let baseMs = nowMs;
+  if (utcDate !== istDate) {
+    // Shift past 05:30 IST so UTC date matches the active IST calendar day
+    baseMs = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 6, 30, 0) - istOffsetMs;
+  }
+  return Math.max(baseMs, (Number(lastSentMs) || 0) + 6000);
+}
+
+/**
+ * Fetch curated SMS/notification presets for the allowlisted demo account.
+ * Returns null when unauthorized, forbidden (non-demo user), or offline.
+ */
+export async function fetchDemoPresets(token) {
+  if (!token) return null;
+  try {
+    const res = await fetch(`${API_BASE}/api/demo/presets`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Post a synthetic bank capture through the REAL /api/ingest endpoint under the demo JWT.
+ */
+export async function submitDemoIngest(token, payload) {
+  const res = await fetch(`${API_BASE}/api/ingest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || data.detail || `Ingest failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+/** Fetch the synthetic demo bank statement CSV matching the seeded demo dataset. */
+export async function fetchDemoStatementSample(token) {
+  const res = await fetch(`${API_BASE}/api/demo/statement-sample`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load demo statement (${res.status})`);
+  }
+  return data;
+}
+
+/** Reset and re-seed the signed-in allowlisted demo account back to its clean starter state. */
+export async function resetDemoAccount(token) {
+  const res = await fetch(`${API_BASE}/api/demo/reset`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to reset demo account (${res.status})`);
+  }
+  return data;
+}
+
+/** Parse and match a CSV statement against the signed-in user's ledger (read-only preview). */
+export async function previewStatementCsv(token, { filename, csvText }) {
+  const byteLength = new TextEncoder().encode(csvText || '').length;
+  if (!byteLength) {
+    throw new Error('The selected CSV file is empty.');
+  }
+  if (byteLength > MAX_STATEMENT_CSV_BYTES) {
+    throw new Error('CSV file exceeds the 1 MB limit for serverless verification.');
+  }
+  const res = await fetch(`${API_BASE}/api/statements/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ filename: filename || 'statement.csv', csvText }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || data.detail || `Preview failed (${res.status})`);
+  }
+  return data;
+}
+
+/** Apply approved statement verifications, corrections, and missing row additions. */
+export async function applyStatementVerification(token, payload) {
+  const res = await fetch(`${API_BASE}/api/statements/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || data.detail || `Apply failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+/** Return 'Verified' or 'Corrected' for a row whose rowVersion still matches what was verified. */
+export function verificationStatusForRow(row, verificationMap = {}) {
+  if (!row?.ledgerId) return null;
+  const entry = verificationMap[row.ledgerId];
+  if (!entry || entry.rowVersion !== row.rowVersion) return null;
+  return entry.status || null;
+}
+
+function escapeCsvCell(value) {
+  let str = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/** Build a CSV download string containing verified/corrected ledger rows (formula-injection safe). */
+export function buildVerifiedCsv(expenses = [], verificationMap = {}) {
+  const header = ['Date', 'Type', 'Merchant / Note', 'Amount (INR)', 'Bucket', 'Category', 'Verification Status'];
+  const rows = expenses
+    .map((exp) => ({ exp, status: verificationStatusForRow(exp, verificationMap) }))
+    .filter(({ status }) => Boolean(status))
+    .map(({ exp, status }) => [
+      exp.date || '',
+      exp.type === 'credit' ? 'Credit' : 'Debit',
+      exp.note || '',
+      Number(exp.amount || 0).toFixed(2),
+      exp.bucket || '',
+      exp.category || '',
+      status,
+    ]);
+  return [header, ...rows].map((cells) => cells.map(escapeCsvCell).join(',')).join('\n');
+}
