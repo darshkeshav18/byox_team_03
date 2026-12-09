@@ -16,7 +16,7 @@ from backend.models import ChatConsent, ChatUsage, User
 from backend.routers.user_data import get_user_data
 from backend.security import ApiError, get_current_user
 from backend.services.chat.category_edit import begin_edit, clear_pending, resolve_action, typed_confirmation
-from backend.services.chat.category_matching import CONFIRM, SELECT_BUCKET, looks_like_edit, parse_edit
+from backend.services.chat.category_matching import CONFIRM, SELECT_BUCKET, UNSUPPORTED_WRITE, looks_like_edit, parse_edit
 from backend.services.chat.chat_logic import TOOLS, redact
 from backend.services.chat.demo import UNKNOWN_REPLY, demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
@@ -294,6 +294,8 @@ def chat(
         _category_lock(db, current_user.id, consent.receipt)
         clear_pending(db, current_user.id)
         db.commit()
+    if UNSUPPORTED_WRITE.match(message):
+        return {"reply": "I can’t make payments, transfer money, or delete transactions.", "toolsUsed": []}
     public_history = [turn for turn in payload.conversation if not looks_like_edit(turn.content)]
     free = uses_free_routing(settings)
     provider = None if free else get_provider(settings, lambda messages: demo_reply(messages[-1]["content"], today))

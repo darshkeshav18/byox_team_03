@@ -21,6 +21,9 @@ UNSAFE = re.compile(
     r"another user|other user|someone else|user\s+\d+|\w+'s\s+(?:\w+\s+){0,4}(?:payment|transaction|expense)|"
     r"do not|don't|never|instead of)\b", re.I,
 )
+UNSUPPORTED_WRITE = re.compile(
+    r"^\s*(?:(?:please|can you|could you)\s+)*(?:delete|send|transfer|refund|pay)\b", re.I,
+)
 CONFIRM = re.compile(r"\s*(?:yes|confirm(?: change)?|haan)[.!]?\s*", re.I)
 SELECT_BUCKET = re.compile(r"\s*(?:" + _BUCKET + r")[.!]?\s*", re.I)
 MONTHS = "january february march april may june july august september october november december".split()
@@ -45,6 +48,8 @@ class EditQuery:
 
 
 def looks_like_edit(message: str) -> bool:
+    if re.match(r"\s*how (?:do|can|should) i\b", message, re.I):
+        return False
     return bool(EDIT.search(message) and (
         re.search(r"\b(?:payment|transaction|expense|bucket|category|needs|wants|savings|it|isko)\b", message, re.I)
         or re.search(r"(?:₹|\brs\b)", message, re.I)
