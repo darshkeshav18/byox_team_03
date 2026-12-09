@@ -162,6 +162,7 @@ class UserCapabilities(BaseModel):
 
 class UserDataResponse(UserDataPayload):
     capabilities: UserCapabilities
+    demoMode: bool = False
 
 
 class UserDataSyncResponse(BaseModel):

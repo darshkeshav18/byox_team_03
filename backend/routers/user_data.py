@@ -36,6 +36,7 @@ from backend.schemas import (
 )
 from backend.security import ApiError, get_current_user
 from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, uses_free_routing
+from backend.services.demo_access import is_demo_user
 
 router = APIRouter(prefix="/api/user", tags=["user-data"])
 LEDGER_REFRESH = "Your ledger has changed. Please refresh and try again."
@@ -174,6 +175,7 @@ def get_user_data(
             chat=chat_enabled, chatConsentReceipt=receipt, chatFreeRouting=uses_free_routing(settings),
             chatTextMode=chat_text_mode(current_user, settings) if chat_enabled else "",
         ),
+        demoMode=is_demo_user(current_user, settings),
         profile=profile_out,
         expenses=[serialize_transaction(t) for t in txns],
         investments=build_investment_holdings(txns),

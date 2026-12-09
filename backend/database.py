@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     chat_daily_user_limit: int = Field(default=30, gt=0)
     chat_daily_global_limit: int = Field(default=10, gt=0)
     chat_minute_user_limit: int = Field(default=30, gt=0)
+    demo_mode_enabled: bool = False
+    demo_allowed_usernames: str = ""
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     model_config = SettingsConfigDict(
@@ -95,6 +97,11 @@ class Settings(BaseSettings):
     def admin_username_list(self) -> list[str]:
         """Return configured ADMIN_USERNAMES in lowercase for startup sync."""
         return [u.strip().lower() for u in self.admin_usernames.split(",") if u.strip()]
+
+    @property
+    def demo_allowed_username_list(self) -> set[str]:
+        """Return exact lowercased usernames allowlisted for the live Demo panel."""
+        return {u.strip().lower() for u in self.demo_allowed_usernames.split(",") if u.strip()}
 
     @property
     def is_serverless(self) -> bool:

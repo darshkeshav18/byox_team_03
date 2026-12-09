@@ -22,7 +22,7 @@ from backend.database import (
 from backend.routers import admin, auth, budgets, chat, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
-from backend.routers import categorization
+from backend.routers import categorization, demo, statements
 
 settings = get_settings()
 validate_production_safety(settings)
@@ -81,6 +81,8 @@ app.include_router(goals.router)
 app.include_router(subscriptions.router)
 app.include_router(ingest.router)
 app.include_router(categorization.router)
+app.include_router(demo.router)
+app.include_router(statements.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
 app.include_router(chat.router)
