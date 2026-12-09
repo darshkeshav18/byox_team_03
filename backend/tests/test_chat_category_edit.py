@@ -357,6 +357,28 @@ def test_local_list_caps_rows_and_never_calls_provider(flow, monkeypatch):
         assert output["transactions"][0]["amount"] == 12
 
 
+def test_recent_list_covers_prior_month_and_preserves_explicit_intent(flow, monkeypatch):
+    from backend.services.chat.llm import text_gemini
+
+    client, _, owner, _, seed, ask, _, _ = flow
+    today = datetime.now(IST).date()
+    for amount, day in ((320, today), (180, today), (300, today.replace(day=1) - timedelta(days=1)),
+                        (5000, today - timedelta(days=35)), (5000, today - timedelta(days=65))):
+        seed(amount=amount, day=day)
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("CHAT_TEXT_ALLOWLIST", "category_owner")
+    get_settings.cache_clear()
+    receipt = grant(client, owner, "synthetic")
+    monkeypatch.setattr(text_gemini, "gemini_post", lambda *_: {"candidates": [{"content": {"parts": [{
+        "text": '{"skill":"clarify","slots":{},"confidence":0.99,"needs_clarification":true,"clarification_question":null}',
+    }]}}]})
+    result = ask("Show my last 10 transactions", consent=receipt).json()
+    assert result["toolsUsed"] == ["transactions"]
+    assert "Showing 5 of 5" in result["reply"]
+    assert sum(row["amount"] for row in result["transactions"]) == 10800
+
+
 def test_ordinal_and_context_injection(flow):
     _, _, _, _, seed, ask, _, _ = flow
     seed()

@@ -444,7 +444,11 @@ def chat(
         db.get(ChatUsage, skill_usage_id).status = "ok"
         db.commit()
         return {"reply": preliminary.text, "toolsUsed": []}
-    if proposal is not None and proposal.skill != "edit_transaction_category":
+    explicit_list = classification.intent == "list_transactions" and bool(
+        re.search(r"\blast\s+\d+\s+(?:transactions|expenses|payments)\b", normalized)
+    )
+    if (proposal is not None and proposal.skill != "edit_transaction_category"
+            and (not explicit_list or proposal.skill == "list_transactions" and not proposal.needs_clarification)):
         result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary)
         if result is not None:
             db.get(ChatUsage, skill_usage_id).status = "ok"
