@@ -6,6 +6,27 @@
 
 ## Category edits through chat
 
+### Understanding follow-up in draft PR #5
+
+Restart the disposable demo on port 8776 after building the frontend:
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+.venv/wsl/bin/python -m backend.chat_demo --understanding-demo --port 8776
+```
+
+Use `moneywise_demo` and the password printed by the demo. This flag enables editing for the synthetic admin and seeds Swiggy and Netflix expenses without contacting Gemini. After consent, try these in order without confirming either reverse preview:
+
+1. “Move my ₹320 Example Cafe payment today from Wants to Needs” and confirm it.
+2. “can you change the 320 transactions thats a need to a want”
+3. “change the 320 example cafe payment today from need to a wan”
+4. To exercise a genuinely missing bucket, say “change the 320 example cafe payment today from need” and then “wants”.
+5. “get me todays ledger” and “show me todays spends”.
+
+For ambiguity, try “mark the swiggy one as savings” and choose “the second one”. For a topic switch, change the subject before typing yes. The archived reply cannot confirm an edit.
+
+Re-run the benchmark with `.venv/wsl/bin/python -m backend.evaluate_chat_understanding --baseline`. Held-out intent accuracy increased from 108/144 to 135/144, and slot accuracy from 43/100 to 100/100. The remaining held-out mistakes were a top-category clarification, a comparison interpreted as a spending total, and one greeting variant, counted across their variants. No held-out edit preview had a wrong labelled slot. These are synthetic results.
+
 The feature is off by default. Keep `CHAT_PUBLIC_ENABLED=false` for admin-only access and set `CHAT_EDIT_ENABLED=true` only in the environment being tested. For local answers use `LLM_PROVIDER=gemini_free` with no Gemini key. The edit itself always uses the local parser.
 
 After building the frontend as below, start the disposable demo in WSL.

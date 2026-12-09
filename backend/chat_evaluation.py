@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 
 CASES = (
-    ("Show my expenses this month", "spending", ("₹500",)),
+    ("Tell me how much I spent this month", "spending", ("₹500",)),
     ("Am I on track this month?", "budget", ("Wants:",)),
     ("Show my recurring payments", "subscriptions", ("₹318",)),
     ("When will I reach my Emergency Fund goal at this pace?", "goals", ("about 6 months",)),

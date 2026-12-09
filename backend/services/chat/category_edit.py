@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.models import ChatCategoryAction, Transaction
 from backend.routers.user_data import apply_versioned_ledger_fields
 from backend.security import ApiError
-from backend.services.chat.category_matching import BUCKETS, EditQuery, merchant_label, search_my_transactions
+from backend.services.chat.category_matching import BUCKETS, EditQuery, merchant_label, parse_edit, search_my_transactions
 from backend.services.constants import CATEGORIES_MAPPING
 
 
@@ -49,7 +49,8 @@ def _offer(db: Session, row: Transaction, target: str, receipt: str, status: str
 def _preview(db: Session, row: Transaction, target: str, receipt: str, reply: str) -> dict:
     if row.bucket == target:
         return {"reply": f"This expense is already in {target}. No change was needed."}
-    return {"reply": reply, "edit": {"kind": "preview", "items": [_offer(db, row, target, receipt, "pending")]}}
+    item = _offer(db, row, target, receipt, "pending")
+    return {"reply": reply, "edit": {"kind": "preview", "items": [item]}, "editReference": item["actionId"]}
 
 
 def begin_edit(db: Session, owner_id: int, receipt: str, query: EditQuery | str) -> dict:
@@ -61,9 +62,47 @@ def begin_edit(db: Session, owner_id: int, receipt: str, query: EditQuery | str)
         return {"reply": "I found no matching expense. Try another merchant, amount, or date."}
     if len(rows) == 1:
         return _preview(db, rows[0], query.target, receipt, "Review the category change before confirming.")
-    return {"reply": "Several expenses match. Choose one to preview.", "edit": {"kind": "choose", "items": [
-        _offer(db, row, query.target, receipt, "candidate") for row in rows
-    ]}}
+    candidates = [_offer(db, row, query.target, receipt, "candidate") for row in rows]
+    return {"reply": "Several expenses match. Choose one to preview.", "edit": {"kind": "choose", "items": candidates},
+            "editReference": candidates[0]["actionId"]}
+
+
+def _owned_action(db, owner_id, receipt, action_id):
+    return db.scalar(select(ChatCategoryAction).where(
+        ChatCategoryAction.user_id == owner_id, ChatCategoryAction.action_id == action_id,
+        ChatCategoryAction.receipt_hash == _receipt_hash(receipt),
+    ))
+
+
+def select_candidate(db, owner_id, receipt, action_id, ordinal):
+    candidates = list(db.scalars(select(ChatCategoryAction).where(
+        ChatCategoryAction.user_id == owner_id, ChatCategoryAction.status == "candidate",
+        ChatCategoryAction.receipt_hash == _receipt_hash(receipt),
+    ).order_by(ChatCategoryAction.created_at, ChatCategoryAction.action_id).limit(5)))
+    if not candidates or candidates[0].action_id != action_id or ordinal > len(candidates):
+        return {"reply": "Choose a transaction from the current list, or give me another detail."}
+    selected = candidates[ordinal - 1]
+    return resolve_action(db, owner_id, receipt, selected.ledger_id, selected.action_id, "select")
+
+
+def preview_reference(db, owner_id, receipt, action_id, message, today, *, backwards=False):
+    action = _owned_action(db, owner_id, receipt, action_id)
+    if action is None or action.status not in ("applied", "pending"):
+        return {"reply": NO_PENDING}
+    query = parse_edit(message, today, action.old_bucket if backwards else None, allow_reference=True)
+    if isinstance(query, str):
+        return {"reply": query}
+    if query.merchant or query.amount is not None or query.start or query.source or query.category:
+        return {"reply": "Give the new bucket for this expense, or describe a different expense to search again."}
+    row = db.scalar(select(Transaction).where(
+        Transaction.user_id == owner_id, Transaction.ledger_id == action.ledger_id,
+        Transaction.txn_type == "debit", Transaction.is_investment.is_(False),
+        Transaction.row_version == action.row_version + int(action.status == "applied"),
+    ))
+    clear_pending(db, owner_id)
+    if row is None:
+        return {"reply": "That expense changed or is no longer available. Describe it again for a fresh preview."}
+    return _preview(db, row, query.target, receipt, "Review the category change before confirming.")
 
 
 def typed_confirmation(db: Session, owner_id: int, receipt: str, action_id: str | None) -> dict:
@@ -123,4 +162,5 @@ def _success(action: ChatCategoryAction) -> dict:
     return {
         "reply": f"Category change saved. The expense moved from {action.old_bucket} to {action.new_bucket}.",
         "editApplied": True,
+        "editReference": action.action_id,
     }

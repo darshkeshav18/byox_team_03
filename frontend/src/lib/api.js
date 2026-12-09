@@ -75,10 +75,10 @@ export function fetchUserData(token) {
   return requestJson('/api/user/data', { method: 'GET' }, token);
 }
 
-export function requestChat(token, message, conversation, consentReceipt, previousEdit) {
+export function requestChat(token, message, conversation, consentReceipt, context = {}) {
   return requestJson('/api/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, conversation, consentReceipt, previousEdit }),
+    body: JSON.stringify({ message, conversation, consentReceipt, ...context }),
     signal: AbortSignal.timeout(10_000),
   }, token);
 }

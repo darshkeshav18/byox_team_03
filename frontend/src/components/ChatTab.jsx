@@ -9,7 +9,7 @@ import {
 } from '../lib/chatClient.js';
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
-const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
+const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger' };
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
@@ -197,6 +197,13 @@ export default function ChatTab({
                     {msg.edit && (
                       <CategoryEditCard edit={msg.edit} active={canChat && chatConsent && idx === messages.length - 1}
                         busy={isTyping} onAction={onCategoryAction} />
+                    )}
+                    {!!msg.transactions?.length && (
+                      <ul aria-label="Matching expenses">
+                        {msg.transactions.map((row, index) => (
+                          <li key={index}>{row.merchant} · {INR.format(row.amount)} · {row.date} · {row.bucket}</li>
+                        ))}
+                      </ul>
                     )}
                     {!!msg.toolsUsed?.length && (
                       <div><small>Based on {msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}</small></div>

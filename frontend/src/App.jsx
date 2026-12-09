@@ -826,7 +826,7 @@ export default function App() {
       const result = await requestChatCategoryAction(token, chatConsentReceipt, item, operation);
       if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
       setChatMessages((previous) => [...previous, {
-        role: 'assistant', content: result.reply, edit: result.edit, editLocal: true,
+        role: 'assistant', content: result.reply, edit: result.edit, editReference: result.editReference, editLocal: true,
       }]);
       if (result.editApplied) await refreshFromBackend();
     } catch (error) {
@@ -870,21 +870,16 @@ export default function App() {
     try {
       let reply;
       if (canChat) {
-        const pending = chatMessages.at(-1)?.edit;
-        const previousEdit = pending?.kind === 'preview' ? pending.items[0].actionId : undefined;
+        const last = chatMessages.at(-1);
+        const previousEdit = last?.edit?.kind === 'preview' ? last.edit.items[0].actionId : undefined;
         const conversation = chatMessages.filter((message) => !message.editLocal).slice(-6).map(({ role, content }) => ({
           role, content: redactChatText(content).slice(0, 600),
         }));
-        if (/^(needs|wants|savings)[.!]?$/i.test(trimmedText)) {
-          const previous = chatMessages.at(-2);
-          if (previous?.role === 'user' && previous.editLocal) {
-            conversation.push({ role: 'user', content: redactChatText(previous.content).slice(0, 500) });
-          }
-        }
-        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation.slice(-6),
-          chatConsentReceipt, previousEdit);
+        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation,
+          chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
         reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed,
-          edit: result.edit, editLocal: result.editLocal, editApplied: result.editApplied };
+          edit: result.edit, editContext: result.editContext, editReference: result.editReference,
+          transactions: result.transactions, editLocal: result.editLocal, editApplied: result.editApplied };
       } else {
         reply = await sendChatMessage(trimmedText, baseHistory);
       }
