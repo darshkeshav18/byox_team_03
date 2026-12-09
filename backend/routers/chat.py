@@ -9,11 +9,14 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from backend.database import Settings, get_db, get_settings
 from backend.models import ChatConsent, ChatUsage, User
 from backend.routers.user_data import get_user_data
 from backend.security import ApiError, get_current_user
+from backend.services.chat.category_edit import begin_edit, clear_pending, resolve_action, typed_confirmation
+from backend.services.chat.category_matching import CONFIRM, SELECT_BUCKET, looks_like_edit, parse_edit
 from backend.services.chat.chat_logic import TOOLS, redact
 from backend.services.chat.demo import UNKNOWN_REPLY, demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
@@ -41,6 +44,7 @@ class ChatRequest(BaseModel):
     message: str
     conversation: list[ChatTurn] = Field(default_factory=list, max_length=6)
     consentReceipt: str | None = Field(default=None, max_length=32)
+    previousEdit: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class ConsentRequest(BaseModel):
@@ -212,6 +216,49 @@ def _call_text(db, user_id, receipt, mode, deadline, operation):
     return (result if in_time else None), False
 
 
+class CategoryActionRequest(SearchIndexRequest):
+    actionId: str = Field(pattern=r"^[0-9a-f]{32}$")
+    operation: Literal["select", "confirm", "cancel"]
+
+
+def _category_lock(db: Session, owner_id: int, receipt: str) -> None:
+    lock_search_owner(db, owner_id)
+    user = db.get(User, owner_id, populate_existing=True)
+    consent = db.get(ChatConsent, owner_id, populate_existing=True)
+    settings = get_settings()
+    if (not settings.chat_edit_enabled or user is None or not can_use_chat(user)
+            or consent is None or consent.receipt != receipt or not consent_matches_mode(receipt, settings, user)):
+        raise ApiError(403, "Category editing is unavailable.")
+
+
+def _category_operation(db: Session, owner_id: int, receipt: str, operation):
+    try:
+        reserve_slot(db, owner_id, get_settings(), receipt=receipt, apply_global_chat_limit=False)
+        _category_lock(db, owner_id, receipt)
+        result = operation()
+        db.commit()
+    except StaleDataError:
+        db.rollback()
+        raise ApiError(409, "That expense changed. Ask for a fresh preview before confirming.") from None
+    except (IntegrityError, OperationalError):
+        db.rollback()
+        raise ApiError(503, "MoneyWise could not save the change. Please try again.") from None
+    return {**result, "toolsUsed": [], "editLocal": True}
+
+
+@router.patch("/transactions/{ledger_id}/category")
+def update_chat_category(
+    ledger_id: str, payload: CategoryActionRequest, user: User = Depends(require_chat_access),
+    db: Session = Depends(get_db),
+):
+    if not get_settings().chat_edit_enabled:
+        raise ApiError(403, "Category editing is unavailable.")
+    owner_id = user.id
+    return _category_operation(db, owner_id, payload.consentReceipt, lambda: resolve_action(
+        db, owner_id, payload.consentReceipt, ledger_id, payload.actionId, payload.operation,
+    ))
+
+
 @router.post("/chat")
 def chat(
     payload: ChatRequest,
@@ -229,6 +276,25 @@ def chat(
     if not any(character.isalnum() for character in message):
         return {"reply": "What would you like to know about your MoneyWise finances?", "toolsUsed": []}
     today = datetime.now(IST).date()
+    previous = next((turn.content for turn in reversed(payload.conversation) if turn.role == "user"), "")
+    followup = SELECT_BUCKET.fullmatch(message) and looks_like_edit(previous)
+    if looks_like_edit(message) or followup or CONFIRM.fullmatch(message):
+        if not settings.chat_edit_enabled:
+            return {"reply": "I can explain your MoneyWise data. Chat category editing is currently unavailable.", "toolsUsed": []}
+        edit_owner = current_user.id
+        receipt = consent.receipt
+        if CONFIRM.fullmatch(message):
+            return _category_operation(db, edit_owner, receipt, lambda: typed_confirmation(
+                db, edit_owner, receipt, payload.previousEdit,
+            ))
+        query = parse_edit(previous if followup else message, today, message.strip(" .!").title() if followup else None)
+        return _category_operation(db, edit_owner, receipt, lambda: begin_edit(db, edit_owner, receipt, query))
+    if settings.chat_edit_enabled:
+        # Any unrelated turn closes pending offers before normal chat can respond.
+        _category_lock(db, current_user.id, consent.receipt)
+        clear_pending(db, current_user.id)
+        db.commit()
+    public_history = [turn for turn in payload.conversation if not looks_like_edit(turn.content)]
     free = uses_free_routing(settings)
     provider = None if free else get_provider(settings, lambda messages: demo_reply(messages[-1]["content"], today))
     if provider is None and not free:
@@ -252,13 +318,13 @@ def chat(
         if remaining <= 0:
             raise TimeoutError
         if free:
-            history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
+            history = tuple(redact(turn.content) for turn in public_history if turn.role == "user")
             local_answer = demo_reply(redact(message), today, private_search=True, history=history)
             response = local_answer
             if mode and local_answer.text == UNKNOWN_REPLY:
                 routed, quota_exhausted = _call_text(
                     db, user_id, payload.consentReceipt, mode, deadline,
-                    lambda key, timeout: route_question(key, message, payload.conversation, today, timeout),
+                    lambda key, timeout: route_question(key, message, public_history, today, timeout),
                 )
                 if routed and routed.name in {"spending", "budget", "subscriptions", "goals", "help"}:
                     response = LLMResponse(tool_calls=(routed,))
@@ -267,7 +333,7 @@ def chat(
             elif not mode:
                 response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
-            history = [{"role": turn.role, "content": redact(turn.content)} for turn in payload.conversation]
+            history = [{"role": turn.role, "content": redact(turn.content)} for turn in public_history]
             history.append({"role": "user", "content": redact(message)})
             response = provider.complete(history, set(TOOLS), timeout=remaining)
         reply = "" if hosted else response.text

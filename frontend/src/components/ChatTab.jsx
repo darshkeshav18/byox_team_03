@@ -11,9 +11,35 @@ import {
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
 const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help' };
 
+const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+
+export function CategoryEditCard({ edit, active, busy, onAction }) {
+  return (
+    <div className="chat-composer-meta">
+      {edit.items.map((item) => (
+        <div key={item.actionId}>
+          <p><strong>{item.merchant}</strong> · {INR.format(item.amount)} · {item.date}</p>
+          <p>{item.oldBucket} / {item.oldCategory} → {item.newBucket} / {item.newCategory}</p>
+          {item.usesDefault && <p>The new bucket’s default subcategory will be used.</p>}
+          {active && (
+            <button className="btn btn-outline" type="button" disabled={busy}
+              onClick={() => onAction(item, edit.kind === 'preview' ? 'confirm' : 'select')}>
+              {edit.kind === 'preview' ? 'Confirm change' : 'Choose this expense'}
+            </button>
+          )}
+        </div>
+      ))}
+      {active && (
+        <button className="btn btn-outline" type="button" disabled={busy}
+          onClick={() => onAction(edit.items[0], 'cancel')}>Cancel</button>
+      )}
+    </div>
+  );
+}
+
 export default function ChatTab({
   isGuest, canChat, chatConsent, chatFreeRouting, chatTextMode, chatFailure, onChatConsent,
-  messages, isTyping, onSendMessage, onSignInClick,
+  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction,
 }) {
   const [draft, setDraft] = useState('');
   const [adult, setAdult] = useState(false);
@@ -168,6 +194,10 @@ export default function ChatTab({
                   )}
                   <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
                     {msg.content}
+                    {msg.edit && (
+                      <CategoryEditCard edit={msg.edit} active={canChat && chatConsent && idx === messages.length - 1}
+                        busy={isTyping} onAction={onCategoryAction} />
+                    )}
                     {!!msg.toolsUsed?.length && (
                       <div><small>Based on {msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}</small></div>
                     )}

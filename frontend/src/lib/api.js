@@ -75,10 +75,18 @@ export function fetchUserData(token) {
   return requestJson('/api/user/data', { method: 'GET' }, token);
 }
 
-export function requestChat(token, message, conversation, consentReceipt) {
+export function requestChat(token, message, conversation, consentReceipt, previousEdit) {
   return requestJson('/api/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, conversation, consentReceipt }),
+    body: JSON.stringify({ message, conversation, consentReceipt, previousEdit }),
+    signal: AbortSignal.timeout(10_000),
+  }, token);
+}
+
+export function requestChatCategoryAction(token, consentReceipt, item, operation) {
+  return requestJson(`/api/transactions/${encodeURIComponent(item.ledgerId)}/category`, {
+    method: 'PATCH',
+    body: JSON.stringify({ consentReceipt, actionId: item.actionId, operation }),
     signal: AbortSignal.timeout(10_000),
   }, token);
 }
