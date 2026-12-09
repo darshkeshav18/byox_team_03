@@ -217,3 +217,9 @@ For this Windows machine, the Python suite ran through Ubuntu WSL because Window
 | Where are my reports? | Open **Monthly Audit**, then choose **Export PDF** or **Export PPTX** for PowerPoint. |
 | Can I export to Excel? | Excel export isn't available. Open **Monthly Audit** for PDF and PowerPoint reports. |
 | What plans are available? | Plans and pricing aren't final yet. |
+
+# Hydrogen skill routing
+
+Set `GEMINI_CHAT_MODEL=gemini-4-hydrogen` with the guarded `gemini_free` configuration for the new demo. Follow the synthetic-only Vercel setup and skill traces in [CHATBOT_SKILLS_DESIGN.md](CHATBOT_SKILLS_DESIGN.md). The existing `0006_chat_category_edit` head remains the migration prerequisite for category editing. Run the owner-only evaluation command in Stage 2 review with the key in the private shell. It defaults to Hydrogen and stops on provider failure or quota exhaustion.
+
+Local evaluation command in Ubuntu: `.venv/wsl/bin/python -m backend.evaluate_chat_understanding --baseline`. Held-out intent results were 108/144 before the previous classifier improvement and 135/144 after. Held-out slot results were 43/100 and 100/100. These scores measure local behavior. Hydrogen accuracy requires a live synthetic run. Backend test command: `.venv/wsl/bin/python -m pytest backend/tests -q` with disposable database URLs. Frontend commands: `npm --prefix frontend run test` and `npm --prefix frontend run build`.

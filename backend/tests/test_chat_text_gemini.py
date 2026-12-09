@@ -56,6 +56,38 @@ def model_result(text):
     return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
 
 
+def test_hydrogen_routes_once_then_uses_local_fallback(client_and_db, mode_settings, monkeypatch):
+    client, sessions = client_and_db
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-4-hydrogen")
+    get_settings.cache_clear()
+    headers = admin(client, sessions, "sammie_b")
+    receipt = grant(client, headers, "synthetic")
+    replies = iter([
+        json.dumps({"skill": "list_transactions", "slots": {"limit": 10}, "confidence": 0.97,
+                    "needs_clarification": False, "clarification_question": None}),
+        '{"skill":"list_transactions","slots":{"ledger_id":"other-owner"}}',
+        ProviderBusy("Quota"),
+    ])
+    calls = []
+
+    def respond(_key, method, _payload, _timeout):
+        calls.append(method)
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return model_result(reply)
+
+    monkeypatch.setattr(text_gemini, "gemini_post", respond)
+    listed = chat(client, headers, receipt, "Show my last 10 transactions")
+    assert listed.status_code == 200
+    assert listed.json()["transactions"] == []
+    for _ in range(2):
+        fallback = chat(client, headers, receipt, "Can I export to Excel?")
+        assert fallback.status_code == 200
+        assert "Monthly Audit" in fallback.json()["reply"]
+    assert calls == ["gemini-4-hydrogen:generateContent"] * 3
+
+
 def test_guard_refreshes_policy_and_consent(client_and_db, mode_settings, monkeypatch):
     client, sessions = client_and_db
     test = admin(client, sessions, "sammie_b")

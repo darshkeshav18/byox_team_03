@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     chat_edit_enabled: bool = False
     chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_chat_model: Literal["gemini-3.5-flash-lite"] = GEMINI_CHAT_MODEL_DEFAULT
+    gemini_chat_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] = GEMINI_CHAT_MODEL_DEFAULT
     gemini_embedding_model: Literal["gemini-embedding-2"] = GEMINI_EMBEDDING_MODEL_DEFAULT
     gemini_paid_service_confirmed: bool = False
     gemini_free_tier_confirmed: bool = False

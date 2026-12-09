@@ -53,6 +53,8 @@ def main() -> None:
 
         if args.understanding_demo:
             os.environ["CHAT_EDIT_ENABLED"] = "true"
+        if args.evaluate_gemini:
+            os.environ.setdefault("GEMINI_CHAT_MODEL", "gemini-4-hydrogen")
 
         from alembic import command
         from alembic.config import Config

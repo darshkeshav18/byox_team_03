@@ -1,6 +1,8 @@
 """Build owner-filtered transaction lists locally, outside all model calls."""
 
 import re
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -35,11 +37,19 @@ def list_filters(message, today):
                      end=end or today, source=source), _CATEGORIES.get(category, category)
 
 
-def list_transactions(db: Session, owner_id: int, message: str, today) -> dict:
-    filters = list_filters(message, today)
+def list_transactions(db: Session, owner_id: int, message: str, today, *, limit: int = 10,
+                      filters: tuple[EditQuery, str | None] | None = None) -> dict:
+    recent = re.search(r"\blast\s+(\d{1,2})\s+(?:transactions|expenses|payments)\b", message)
+    if recent:
+        limit = max(1, min(10, int(recent[1])))
+        message = message[:recent.start()] + message[recent.end():]
+    if filters is None:
+        filters = list_filters(message, today)
     if isinstance(filters, str):
         return {"reply": filters}
     query, category = filters
+    if recent:
+        query = replace(query, start=date.min, end=today)
     total = Decimal(0)
     count = 0
     items = []
@@ -48,10 +58,10 @@ def list_transactions(db: Session, owner_id: int, message: str, today) -> dict:
             continue
         count += 1
         total += Decimal(str(row.amount))
-        if len(items) < 10:
+        if len(items) < limit:
             items.append({"merchant": merchant_label(row) or "Unknown merchant", "amount": row.amount,
                           "date": row.txn_date, "bucket": row.bucket})
-    period = date_range(query.start, query.end)
+    period = "all dates through today" if recent else date_range(query.start, query.end)
     return {
         "reply": f"Expense list for {period}. Total {rupees(total)}. Showing {len(items)} of {count}.",
         "transactions": items, "toolsUsed": ["transactions"], "editLocal": True,
