@@ -187,7 +187,9 @@ def test_backend_failure_rolls_back_audit_and_change(flow, monkeypatch):
 
 
 def test_category_migration_upgrade_and_downgrade(tmp_path):
-    cfg = Config("alembic.ini")
+    # This in-process migration must not reconfigure pytest's logging or disable app loggers.
+    cfg = Config()
+    cfg.set_main_option("script_location", "backend/alembic")
     url = f"sqlite:///{(tmp_path / 'category.db').as_posix()}"
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "0005_merchant_preferences")
@@ -259,3 +261,31 @@ def test_preview_and_confirm_share_rate_limit(flow, monkeypatch):
     assert ask("Move my Swiggy payment to Wants").status_code == 429
     result = resolve(preview)
     assert result.status_code == 429 and "busy" in result.json()["error"]
+
+
+def test_concurrent_confirmations_return_one_committed_result(flow):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, sessions, _, _, seed, _, resolve, item = flow
+    key = seed()
+    preview = item()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one, two = pool.map(lambda _: resolve(preview), range(2))
+    assert one.status_code == two.status_code == 200
+    assert one.json() == two.json() and one.json()["editApplied"]
+    with sessions() as db:
+        assert db.query(Transaction).filter_by(ledger_id=key).one().row_version == 2
+        assert db.query(ChatCategoryAction).filter_by(status="applied").count() == 1
+
+
+def test_date_range_and_target_clarification(flow):
+    _, _, _, _, seed, ask, _, item = flow
+    today = datetime.now(IST).date()
+    earlier = today - timedelta(days=1)
+    seed(day=today - timedelta(days=5), note="Merchant: Netflix")
+    key = seed(day=earlier, note="Merchant: Netflix")
+    request = f"Change my Netflix payment between {earlier.isoformat()} and {today.isoformat()}"
+    assert "Which bucket" in ask(request).json()["reply"]
+    result = ask("Wants", conversation=[{"role": "user", "content": request}])
+    assert result.json()["edit"]["items"][0]["ledgerId"] == key
+    assert item(f"Change my Netflix payment on {earlier:%d %B %Y} to Wants")["ledgerId"] == key
