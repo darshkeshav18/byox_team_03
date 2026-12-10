@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from typing import Literal
 
 from backend.services.chat.llm.text_gemini import _request, outbound_text
-from backend.services.chat.skills import SKILLS, SLOTS, skill_index, validate_proposal
+from backend.services.chat.skills import SLOTS, skill_index, validate_proposal
 from backend.services.chat.sql_sandbox import SCHEMA
 
 EXAMPLES = (
@@ -26,7 +26,7 @@ SCHEMA_RESPONSE = {
     "properties": {
         "route": {"type": "string", "enum": ["sql", "skill", "edit", "clarify"]},
         "sql": {"type": ["string", "null"]},
-        "skill": {"type": ["string", "null"], "enum": [*sorted(SKILLS), None]},
+        "skill": {"type": ["string", "null"]},
         "slots": {"type": "object", "properties": {
             **{name: {"type": "string", "enum": values} for name, values in SLOTS.items()},
             "merchant": {"type": "string"}, "goal": {"type": "string"},

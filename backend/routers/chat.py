@@ -192,7 +192,8 @@ def _route_free_chat(
     return local_answer
 
 
-def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minute_limit=10, reserve_margin=0):
+def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minute_limit=10, reserve_margin=0,
+               provider_timeout=3.0):
     settings = get_settings()
     db.expire_all()
     user = db.get(User, user_id)
@@ -215,7 +216,7 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
     user = db.get(User, user_id)
     settings = get_settings()
     consent = db.get(ChatConsent, user_id)
-    remaining = min(3.0, deadline - monotonic() - 0.25)
+    remaining = min(provider_timeout, deadline - monotonic() - 0.25)
     if (remaining <= 0 or user is None or not can_use_chat(user)
             or chat_text_mode(user, settings) != mode or consent is None or consent.receipt != receipt):
         call.status = "skipped"
@@ -225,10 +226,13 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
         result = operation(settings.gemini_api_key.get_secret_value(), remaining)
     except ProviderError as error:
         call.status = "failed"
+        call.tools_used = f"provider:{error.category}"
         db.commit()
         return None, isinstance(error, ProviderBusy)
     in_time = monotonic() < deadline
     call.status = "ok" if in_time else "failed"
+    if not in_time:
+        call.tools_used = "provider:timeout"
     db.commit()
     return (result if in_time else None), False
 
@@ -243,7 +247,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
         decision, capped = _call_text(
             db, owner, receipt, "synthetic", deadline,
             lambda key, timeout: choose_route(key, message, history, today, timeout, model, rejection),
-            provider_minute_limit=rpm, reserve_margin=2 if attempt else 0,
+            provider_minute_limit=rpm, reserve_margin=2 if attempt else 0, provider_timeout=5.0,
         )
         if not isinstance(decision, SqlRoute):
             logger.info("chat_sql route=%s validation=%s reason=%s latency_ms=%d attempts=%d",

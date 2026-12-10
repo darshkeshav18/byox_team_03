@@ -59,11 +59,14 @@ def evaluate(app, cases=CASES, *, start_at=1):
             if not ok:
                 print(f"  Synthetic case {tool or 'refusal'} returned {data['toolsUsed']}: {data['reply']}")
             with SessionLocal() as db:
-                failed = db.scalar(select(ChatUsage.id).where(
+                failed = db.scalar(select(ChatUsage.tools_used).where(
                     ChatUsage.kind == FREE_GEMINI_KIND, ChatUsage.status == "failed",
                 ).limit(1))
             if failed is not None:
-                print(f"\nStopped at case {index} on a provider failure (including possible provider quota exhaustion).")
+                reason = failed.removeprefix("provider:")
+                if reason not in {"invalid_request", "auth", "quota", "timeout", "unavailable"}:
+                    reason = "unavailable"
+                print(f"\nStopped at case {index}. Gemini failure category: {reason}.")
                 passed = False
                 break
 

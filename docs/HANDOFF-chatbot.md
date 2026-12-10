@@ -229,4 +229,6 @@ The owner reported ten successful live Flash-Lite calls. The transaction-list ex
 
 Branch `chatbot-sql-route` starts at the PR #5 merge, `27662d9`. The latest Alembic revision remains `0006_chat_category_edit`. No production migration, role or database changes are included. Workstream B's `demo-production` overlaps configuration, frontend app state and decision notes. Preserve its demo changes if integrating both branches.
 
+The first owner-run SQL evaluation stopped on case 1 with one failed provider call. The response schema now leaves nullable skill names to server validation, the SQL provider call gets up to five seconds within the ten-second deadline, and the evaluator prints a fixed failure category. The cause of the original failure remains unverified. Rerun the synthetic evaluation after pulling this update.
+
 Run `.venv/wsl/bin/python -m pytest backend/tests -q -rs` with disposable database URLs, followed by `npm --prefix frontend run test` and `npm --prefix frontend run build`. The optional PostgreSQL source test and owner-only provider smoke test are in [the SQL design](CHATBOT_SQL_DESIGN.md). Use `git rev-parse --short HEAD` for the current commit.
