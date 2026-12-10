@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Award,
   CalendarRange,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -18,6 +19,7 @@ import MwLogoIcon from './MwLogoIcon.jsx';
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'expenses', label: 'Transactions', icon: Receipt },
+  { id: 'accounts', label: 'Accounts', icon: Landmark },
   { id: 'subscriptions', label: 'Subscriptions', icon: CalendarRange },
   { id: 'goals', label: 'Savings Goals', icon: Target },
   { id: 'investments', label: 'Investments', icon: TrendingUp },

@@ -1,10 +1,14 @@
 """Pydantic v2 request and response schemas for MoneyWise."""
 
+import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.services.constants import INVESTMENT_ASSET_TYPES
+
+AccountType = Literal["savings", "current", "credit_card", "wallet", "other"]
+TransactionKind = Literal["expense", "income", "transfer"]
 
 
 class HealthResponse(BaseModel):
@@ -62,6 +66,95 @@ class PreferencesSchema(BaseModel):
     warnedThresholds: dict[str, Any] = Field(default_factory=dict)
 
 
+class AccountSchema(BaseModel):
+    """Bank account, credit card, or wallet returned in API & UserDataResponse."""
+
+    id: str
+    bank: str
+    accountType: AccountType = "savings"
+    maskedLast4: str | None = None
+    nickname: str
+    balance: float | None = None
+    balanceAsOf: str | None = None
+    creditLimit: float | None = None
+    includeInBudget: bool = True
+    includeInBalance: bool = True
+    needsSetup: bool = False
+    active: bool = True
+    transactionCount: int = 0
+    currentMonthSpend: float = 0.0
+
+
+class AccountCreateRequest(BaseModel):
+    """Create a manually tracked account or credit card (last 4 digits only)."""
+
+    bank: str = Field(min_length=1, max_length=64)
+    accountType: AccountType = "savings"
+    maskedLast4: str | None = None
+    nickname: str = Field(min_length=1, max_length=64)
+    balance: float | None = None
+    creditLimit: float | None = Field(default=None, ge=0)
+    includeInBudget: bool = True
+    includeInBalance: bool | None = None
+
+    @field_validator("maskedLast4")
+    @classmethod
+    def validate_last4_only(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        cleaned = value.strip()
+        if not re.fullmatch(r"\d{4}", cleaned):
+            raise ValueError("maskedLast4 must contain strictly the last 4 digits only")
+        return cleaned
+
+
+class AccountUpdateRequest(BaseModel):
+    """Update account configuration, balance, toggles, or setup completion."""
+
+    bank: str | None = Field(default=None, min_length=1, max_length=64)
+    accountType: AccountType | None = None
+    maskedLast4: str | None = None
+    nickname: str | None = Field(default=None, min_length=1, max_length=64)
+    balance: float | None = None
+    clearBalance: bool = False
+    creditLimit: float | None = Field(default=None, ge=0)
+    includeInBudget: bool | None = None
+    includeInBalance: bool | None = None
+    needsSetup: bool | None = None
+    active: bool | None = None
+
+    @field_validator("maskedLast4")
+    @classmethod
+    def validate_last4_only(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        cleaned = value.strip()
+        if not re.fullmatch(r"\d{4}", cleaned):
+            raise ValueError("maskedLast4 must contain strictly the last 4 digits only")
+        return cleaned
+
+
+class AccountMergeRequest(BaseModel):
+    """Merge duplicate sourceAccountId into the target account."""
+
+    sourceAccountId: str = Field(min_length=1, max_length=64)
+
+
+class FlipTransactionKindRequest(BaseModel):
+    """Flip a transaction between transfer and expense/income (optimistically versioned)."""
+
+    rowVersion: int = Field(ge=1)
+    kind: TransactionKind
+    bucket: str | None = None
+    category: str | None = None
+
+
+class ConfirmTransferRequest(BaseModel):
+    """Confirm or dismiss a suggested own-account transfer pair."""
+
+    suggestedPairId: str = Field(min_length=1, max_length=64)
+
+
 class ExpenseSchema(BaseModel):
     """Transaction / expense payload matching original client contract."""
 
@@ -76,10 +169,18 @@ class ExpenseSchema(BaseModel):
     date: str
     note: str = ""
     type: Literal["debit", "credit"] = "debit"
+    kind: TransactionKind = "expense"
+    accountId: str | None = None
+    accountLabel: str | None = None
+    accountType: AccountType | None = None
+    accountIncludeInBudget: bool = True
+    transferPairId: str | None = None
+    suggestedTransferPairId: str | None = None
     isRecurring: bool = False
     isInvestment: bool = False
     assetType: str = ""
     bank: str | None = None
+    availableBalance: float | None = None
     timestamp: int | None = None
     dedupeKey: str | None = None
 
@@ -162,6 +263,7 @@ class UserCapabilities(BaseModel):
 
 class UserDataResponse(UserDataPayload):
     capabilities: UserCapabilities
+    accounts: list[AccountSchema] = Field(default_factory=list)
 
 
 class UserDataSyncResponse(BaseModel):

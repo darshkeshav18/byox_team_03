@@ -19,7 +19,7 @@ from backend.database import (
     normalize_database_url,
     validate_production_safety,
 )
-from backend.routers import admin, auth, budgets, chat, goals, ingest, reports, subscriptions, transactions, user_data
+from backend.routers import accounts, admin, auth, budgets, chat, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 from backend.routers import categorization
@@ -75,6 +75,8 @@ async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
 app.include_router(auth.router)
 app.include_router(user_data.router)
 app.include_router(transactions.router)
+app.include_router(transactions.ledger_ops_router)
+app.include_router(accounts.router)
 app.include_router(budgets.meta_router)
 app.include_router(budgets.budgets_router)
 app.include_router(goals.router)

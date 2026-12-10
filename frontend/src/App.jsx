@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AccountModal from './components/AccountModal.jsx';
+import AccountsTab from './components/AccountsTab.jsx';
 import AddIncomeModal from './components/AddIncomeModal.jsx';
 import AdminPage from './components/AdminPage.jsx';
 import AlertsDeck from './components/AlertsDeck.jsx';
@@ -33,11 +35,18 @@ import {
 } from './bridge/androidBridge.js';
 import {
   clearSessionStorage,
+  confirmSuggestedTransferApi,
+  createAccount,
+  deactivateAccountApi,
+  dismissSuggestedTransferApi,
   fetchMetaConstants,
   fetchUserData,
+  flipTransactionKindApi,
+  mergeAccountsApi,
   requestChat,
   requestChatCategoryAction,
   requestChatIndexBatch,
+  updateAccount,
   updateChatConsent,
   getStoredToken,
   loginUser,
@@ -60,6 +69,7 @@ import { startChatIndexCatchUp } from './lib/chatIndex.js';
 const TAB_TITLES = {
   dashboard: 'Financial Dashboard',
   expenses: 'Expenses Ledger',
+  accounts: 'Accounts & Cards',
   subscriptions: 'Recurring Subscriptions',
   goals: 'Savings Objectives',
   investments: 'Asset Portfolio',
@@ -101,6 +111,8 @@ export default function App() {
   const [token, setToken] = useState(() => getStoredToken());
   const [profile, setProfile] = useState(() => readStoredJson(STORAGE_KEYS.PROFILE, null));
   const [expenses, setExpenses] = useState(() => readStoredJson(STORAGE_KEYS.EXPENSES, []));
+  const [accounts, setAccounts] = useState(() => readStoredJson(STORAGE_KEYS.ACCOUNTS, []));
+  const [selectedAccountId, setSelectedAccountId] = useState('all');
   const [subscriptions, setSubscriptions] = useState(() => readStoredJson(STORAGE_KEYS.SUBSCRIPTIONS, []));
   const [goals, setGoals] = useState(() => readStoredJson(STORAGE_KEYS.GOALS, []));
   const [preferences, setPreferences] = useState(() => readStoredJson(STORAGE_KEYS.PREFERENCES, DEFAULT_PREFS));
@@ -112,6 +124,7 @@ export default function App() {
 
   // Modals state
   const [expenseModalState, setExpenseModalState] = useState({ open: false, item: null });
+  const [accountModalState, setAccountModalState] = useState({ open: false, item: null });
   const [subModalState, setSubModalState] = useState({ open: false, item: null });
   const [goalModalState, setGoalModalState] = useState({ open: false, item: null });
   const [addIncomeOpen, setAddIncomeOpen] = useState(false);
@@ -235,6 +248,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(nextState.profile));
     }
     if (nextState.expenses !== undefined) localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(nextState.expenses));
+    if (nextState.accounts !== undefined) localStorage.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(nextState.accounts));
     if (nextState.subscriptions !== undefined) {
       localStorage.setItem(STORAGE_KEYS.SUBSCRIPTIONS, JSON.stringify(nextState.subscriptions));
     }
@@ -347,12 +361,14 @@ export default function App() {
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
+      setAccounts(data.accounts || []);
       setSubscriptions(data.subscriptions || []);
       setGoals(data.goals || []);
       setPreferences(data.preferences || DEFAULT_PREFS);
       persistLocal({
         profile: data.profile || null,
         expenses: ledgerRows(data.expenses),
+        accounts: data.accounts || [],
         subscriptions: data.subscriptions || [],
         goals: data.goals || [],
         preferences: data.preferences || DEFAULT_PREFS,
@@ -420,12 +436,14 @@ export default function App() {
       setChatFreeRouting(data.capabilities?.chatFreeRouting === true);
       setProfile(data.profile || null);
       setExpenses(ledgerRows(data.expenses));
+      setAccounts(data.accounts || []);
       setSubscriptions(data.subscriptions || []);
       setGoals(data.goals || []);
       setPreferences(data.preferences || DEFAULT_PREFS);
       persistLocal({
         profile: data.profile || null,
         expenses: ledgerRows(data.expenses),
+        accounts: data.accounts || [],
         subscriptions: data.subscriptions || [],
         goals: data.goals || [],
         preferences: data.preferences || DEFAULT_PREFS,
@@ -445,11 +463,13 @@ export default function App() {
       setUser(nextUser);
       setProfile(null);
       setExpenses([]);
+      setAccounts([]);
+      setSelectedAccountId('all');
       setSubscriptions([]);
       setGoals([]);
       const initPrefs = { ...DEFAULT_PREFS, darkMode: preferences?.darkMode !== false };
       setPreferences(initPrefs);
-      persistLocal({ user: nextUser, expenses: [], subscriptions: [], goals: [], preferences: initPrefs });
+      persistLocal({ user: nextUser, expenses: [], accounts: [], subscriptions: [], goals: [], preferences: initPrefs });
       notifyLoginSuccess(res.access_token);
       showToast(`Welcome ${res.username}! Account created.`, 'success');
     } catch (err) {
@@ -465,10 +485,12 @@ export default function App() {
     setUser(nextUser);
     setProfile(null);
     setExpenses([]);
+    setAccounts([]);
+    setSelectedAccountId('all');
     setSubscriptions([]);
     setGoals([]);
     setPreferences(initPrefs);
-    persistLocal({ user: nextUser, expenses: [], subscriptions: [], goals: [], preferences: initPrefs });
+    persistLocal({ user: nextUser, expenses: [], accounts: [], subscriptions: [], goals: [], preferences: initPrefs });
     showToast('Guest mode initialized', 'info');
   };
 
@@ -489,6 +511,8 @@ export default function App() {
     setUser({ loggedIn: false, username: '', isGuest: false });
     setProfile(null);
     setExpenses([]);
+    setAccounts([]);
+    setSelectedAccountId('all');
     setSubscriptions([]);
     setGoals([]);
     setActiveTab('dashboard');
@@ -561,6 +585,180 @@ export default function App() {
     const nextExpenses = expenses.filter((x) => x.id !== id);
     if (!await commitFinanceData({ nextExpenses })) return;
     showToast('Transaction removed', 'warning');
+  };
+
+  const handleSaveAccount = async (payload) => {
+    if (canSyncLedger(user, token)) {
+      try {
+        if (payload.id) {
+          await updateAccount(token, payload.id, payload);
+          showToast('Account updated', 'success');
+        } else {
+          await createAccount(token, payload);
+          showToast('Account added', 'success');
+        }
+        setAccountModalState({ open: false, item: null });
+        await refreshFromBackend();
+      } catch (err) {
+        showToast(err.message || 'Could not save account', 'danger');
+      }
+      return;
+    }
+
+    const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    let nextAccounts;
+    if (payload.id) {
+      nextAccounts = accounts.map((a) =>
+        a.id === payload.id
+          ? {
+              ...a,
+              ...payload,
+              balance: payload.clearBalance ? null : payload.balance,
+              balanceAsOf: payload.clearBalance ? null : payload.balance !== null ? nowStr : a.balanceAsOf,
+              needsSetup: false,
+            }
+          : a,
+      );
+    } else {
+      nextAccounts = [
+        ...accounts,
+        {
+          ...payload,
+          id: `acct-${generateId()}`,
+          balanceAsOf: payload.balance !== null ? nowStr : null,
+          active: true,
+          needsSetup: false,
+          transactionCount: 0,
+          currentMonthSpend: 0,
+        },
+      ];
+    }
+    setAccounts(nextAccounts);
+    persistLocal({ accounts: nextAccounts });
+    setAccountModalState({ open: false, item: null });
+    showToast(payload.id ? 'Account updated' : 'Account added', 'success');
+  };
+
+  const handleUpdateAccountInline = async (accountId, patch) => {
+    if (canSyncLedger(user, token)) {
+      try {
+        await updateAccount(token, accountId, patch);
+        await refreshFromBackend();
+      } catch (err) {
+        showToast(err.message || 'Failed to update account', 'warning');
+      }
+      return;
+    }
+    const nextAccounts = accounts.map((a) => (a.id === accountId ? { ...a, ...patch } : a));
+    setAccounts(nextAccounts);
+    persistLocal({ accounts: nextAccounts });
+  };
+
+  const handleMergeAccounts = async (targetId, sourceAccountId) => {
+    const confirmed = await askConfirm(
+      'Merge Accounts',
+      'Move all transactions from the selected duplicate into this account and deactivate the duplicate?',
+      'Merge',
+    );
+    if (!confirmed) return;
+    if (canSyncLedger(user, token)) {
+      try {
+        await mergeAccountsApi(token, targetId, sourceAccountId);
+        await refreshFromBackend();
+        showToast('Duplicate account merged cleanly', 'success');
+      } catch (err) {
+        showToast(err.message || 'Failed to merge accounts', 'danger');
+      }
+      return;
+    }
+    const target = accounts.find((a) => a.id === targetId);
+    const nextExpenses = expenses.map((x) =>
+      x.accountId === sourceAccountId
+        ? { ...x, accountId: targetId, accountLabel: target?.nickname || x.accountLabel }
+        : x,
+    );
+    const nextAccounts = accounts.map((a) => (a.id === sourceAccountId ? { ...a, active: false } : a));
+    setAccounts(nextAccounts);
+    await commitFinanceData({ nextExpenses });
+    persistLocal({ accounts: nextAccounts });
+    showToast('Duplicate account merged cleanly', 'success');
+  };
+
+  const handleDeactivateAccount = async (accountId) => {
+    if (canSyncLedger(user, token)) {
+      try {
+        await deactivateAccountApi(token, accountId);
+        if (selectedAccountId === accountId) setSelectedAccountId('all');
+        await refreshFromBackend();
+        showToast('Account deactivated', 'info');
+      } catch (err) {
+        showToast(err.message || 'Could not deactivate account', 'danger');
+      }
+      return;
+    }
+    const nextAccounts = accounts.map((a) => (a.id === accountId ? { ...a, active: false } : a));
+    if (selectedAccountId === accountId) setSelectedAccountId('all');
+    setAccounts(nextAccounts);
+    persistLocal({ accounts: nextAccounts });
+  };
+
+  const handleFlipTransactionKind = async (exp) => {
+    const currentlyTransfer = exp.kind === 'transfer' || exp.bucket === 'Transfer';
+    const nextKind = currentlyTransfer ? (exp.type === 'credit' ? 'income' : 'expense') : 'transfer';
+    if (canSyncLedger(user, token)) {
+      try {
+        await flipTransactionKindApi(token, exp.ledgerId, {
+          rowVersion: exp.rowVersion,
+          kind: nextKind,
+        });
+        await refreshFromBackend();
+        showToast(
+          nextKind === 'transfer' ? 'Marked as Transfer (excluded from spend)' : 'Restored to Spend/Income',
+          'success',
+        );
+      } catch (err) {
+        showToast(err.message || 'Please refresh and try again', 'warning');
+        await refreshFromBackend();
+      }
+      return;
+    }
+    const nextExpenses = expenses.map((x) => {
+      if (x.id !== exp.id) return x;
+      if (nextKind === 'transfer') {
+        return { ...x, kind: 'transfer', bucket: 'Transfer', category: 'Credit Card Payment', transferPairId: null };
+      }
+      return {
+        ...x,
+        kind: nextKind,
+        bucket: nextKind === 'income' ? 'Savings' : 'Wants',
+        category: nextKind === 'income' ? 'Other Income' : 'Other Wants',
+        transferPairId: null,
+      };
+    });
+    await commitFinanceData({ nextExpenses });
+  };
+
+  const handleConfirmSuggestedTransfer = async (suggestedPairId) => {
+    if (canSyncLedger(user, token)) {
+      try {
+        await confirmSuggestedTransferApi(token, suggestedPairId);
+        await refreshFromBackend();
+        showToast('Own-account transfer confirmed and excluded from spend', 'success');
+      } catch (err) {
+        showToast(err.message || 'Failed to confirm transfer', 'warning');
+      }
+    }
+  };
+
+  const handleDismissSuggestedTransfer = async (suggestedPairId) => {
+    if (canSyncLedger(user, token)) {
+      try {
+        await dismissSuggestedTransferApi(token, suggestedPairId);
+        await refreshFromBackend();
+      } catch (err) {
+        showToast(err.message || 'Failed to dismiss suggestion', 'warning');
+      }
+    }
   };
 
   const handleApplySuggestedCategory = async (id, bucket, category) => {
@@ -1033,6 +1231,8 @@ export default function App() {
     setUser({ loggedIn: false, username: '', isGuest: false });
     setProfile(null);
     setExpenses([]);
+    setAccounts([]);
+    setSelectedAccountId('all');
     setSubscriptions([]);
     setGoals([]);
     setPreferences(DEFAULT_PREFS);
@@ -1067,7 +1267,7 @@ export default function App() {
     year: 'numeric',
   });
 
-  const alerts = profile ? evaluateBudgetAlerts(profile, expenses, subscriptions) : [];
+  const alerts = profile ? evaluateBudgetAlerts(profile, expenses, subscriptions, null, accounts) : [];
 
   if (!user?.loggedIn) {
     return (
@@ -1146,6 +1346,12 @@ export default function App() {
             <DashboardTab
               profile={profile}
               expenses={expenses}
+              accounts={accounts}
+              selectedAccountId={selectedAccountId}
+              onSelectAccount={setSelectedAccountId}
+              onConfigureAccount={(acct) => setAccountModalState({ open: true, item: acct })}
+              onDismissNewAccount={(acctId) => handleUpdateAccountInline(acctId, { needsSetup: false })}
+              onNavigateAccounts={() => handleSelectTab('accounts')}
               hideBalance={Boolean(preferences?.hideBalance)}
               onToggleBalanceVisibility={handleToggleBalanceVisibility}
               onRefresh={refreshFromBackend}
@@ -1165,6 +1371,12 @@ export default function App() {
           {activeTab === 'expenses' && (
             <ExpensesTab
               expenses={expenses}
+              accounts={accounts}
+              selectedAccountId={selectedAccountId}
+              onSelectAccount={setSelectedAccountId}
+              onFlipTransactionKind={handleFlipTransactionKind}
+              onConfirmSuggestedTransfer={handleConfirmSuggestedTransfer}
+              onDismissSuggestedTransfer={handleDismissSuggestedTransfer}
               onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
               onDeleteExpense={handleDeleteExpense}
               onApplySuggestedCategory={handleApplySuggestedCategory}
@@ -1173,11 +1385,26 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'accounts' && (
+            <AccountsTab
+              accounts={accounts}
+              onOpenAccountModal={(acct) => setAccountModalState({ open: true, item: acct })}
+              onUpdateAccount={handleUpdateAccountInline}
+              onMergeAccounts={handleMergeAccounts}
+              onDeactivateAccount={handleDeactivateAccount}
+              onFilterLedgerByAccount={(acctId) => {
+                setSelectedAccountId(acctId);
+                handleSelectTab('expenses');
+              }}
+            />
+          )}
+
           {activeTab === 'subscriptions' && (
             <SubscriptionsTab
               profile={profile}
               subscriptions={subscriptions}
               expenses={expenses}
+              accounts={accounts}
               onOpenAddSubModal={() => setSubModalState({ open: true, item: null })}
               onOpenEditSubModal={(item) => setSubModalState({ open: true, item })}
               onDeleteSub={handleDeleteSubscription}
@@ -1198,6 +1425,7 @@ export default function App() {
               profile={profile}
               goals={goals}
               expenses={expenses}
+              accounts={accounts}
               onOpenAddGoalModal={() => setGoalModalState({ open: true, item: null })}
               onOpenEditGoalModal={(item) => setGoalModalState({ open: true, item })}
               onDeleteGoal={handleDeleteGoal}
@@ -1211,6 +1439,7 @@ export default function App() {
             <InvestmentsTab
               profile={profile}
               expenses={expenses}
+              accounts={accounts}
               assetTypes={assetTypes}
               darkMode={preferences?.darkMode !== false}
               onAddInvestment={handleAddInvestment}
@@ -1224,6 +1453,7 @@ export default function App() {
             <InsightsTab
               profile={profile}
               expenses={expenses}
+              accounts={accounts}
               darkMode={preferences?.darkMode !== false}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
@@ -1234,6 +1464,7 @@ export default function App() {
             <ReportTab
               profile={profile}
               expenses={expenses}
+              accounts={accounts}
               user={user}
               token={token}
               onShowToast={showToast}
@@ -1286,8 +1517,16 @@ export default function App() {
         isOpen={expenseModalState.open}
         editingExpense={expenseModalState.item}
         assetTypes={assetTypes}
+        accounts={accounts}
         onClose={() => setExpenseModalState({ open: false, item: null })}
         onSave={handleSaveExpense}
+      />
+
+      <AccountModal
+        isOpen={accountModalState.open}
+        editingAccount={accountModalState.item}
+        onClose={() => setAccountModalState({ open: false, item: null })}
+        onSave={handleSaveAccount}
       />
 
       <SubscriptionModal

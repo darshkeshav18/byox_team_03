@@ -9,6 +9,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from backend.database import get_db, get_settings
 from backend.models import (
+    Account,
     BudgetThresholdWarning,
     ChatConsent,
     SavingsGoal,
@@ -18,6 +19,7 @@ from backend.models import (
     UserPreferences,
     UserProfile,
 )
+from backend.routers.accounts import serialize_account
 from backend.schemas import (
     BudgetSplitsSchema,
     ExpenseSchema,
@@ -35,6 +37,7 @@ from backend.schemas import (
     UserDataWrite,
 )
 from backend.security import ApiError, get_current_user
+from backend.services.budget_503020 import counts_as_spend
 from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, uses_free_routing
 
 router = APIRouter(prefix="/api/user", tags=["user-data"])
@@ -46,15 +49,20 @@ def _gen_id() -> str:
     return secrets.token_hex(4)
 
 
-def serialize_transaction(txn: Transaction) -> ExpenseSchema:
+def serialize_transaction(txn: Transaction, account: Account | None = None) -> ExpenseSchema:
     """Serialize a Transaction ORM row to the frontend ExpenseSchema shape."""
     extra: dict = {}
     if txn.bank is not None:
         extra["bank"] = txn.bank
+    if txn.available_balance is not None:
+        extra["availableBalance"] = txn.available_balance
     if txn.timestamp_ms is not None:
         extra["timestamp"] = txn.timestamp_ms
     if txn.dedupe_key is not None:
         extra["dedupeKey"] = txn.dedupe_key
+
+    acct = account or txn.account
+    kind_val = txn.kind or ("income" if txn.txn_type == "credit" else "expense")
 
     return ExpenseSchema(
         id=txn.external_id,
@@ -66,6 +74,13 @@ def serialize_transaction(txn: Transaction) -> ExpenseSchema:
         date=txn.txn_date,
         note=txn.note,
         type="credit" if txn.txn_type == "credit" else "debit",
+        kind=kind_val if kind_val in ("expense", "income", "transfer") else "expense",
+        accountId=acct.external_id if acct is not None else None,
+        accountLabel=acct.nickname if acct is not None else None,
+        accountType=acct.account_type if acct is not None else None,
+        accountIncludeInBudget=bool(acct.include_in_budget) if acct is not None else True,
+        transferPairId=txn.transfer_pair_id,
+        suggestedTransferPairId=txn.suggested_transfer_pair_id,
         isRecurring=txn.is_recurring,
         isInvestment=txn.is_investment,
         assetType=txn.asset_type,
@@ -73,10 +88,15 @@ def serialize_transaction(txn: Transaction) -> ExpenseSchema:
     )
 
 
-def build_investment_holdings(transactions: list[Transaction]) -> list[InvestmentHoldingSchema]:
+def build_investment_holdings(transactions: list[Transaction], accounts_by_id: dict[int, Account] | None = None) -> list[InvestmentHoldingSchema]:
     """Aggregate Savings investment transactions into InvestmentHoldingSchema list."""
     holdings: dict[tuple[str, str], dict] = {}
     for txn in transactions:
+        acct = accounts_by_id.get(txn.account_id) if (accounts_by_id and txn.account_id) else txn.account
+        if txn.kind == "transfer" or txn.bucket == "Transfer":
+            continue
+        if acct is not None and not acct.include_in_budget:
+            continue
         if txn.bucket == "Savings" and txn.is_investment:
             asset_type = txn.asset_type or "Others"
             name = txn.note.strip() if txn.note and txn.note.strip() else asset_type
@@ -136,6 +156,17 @@ def get_user_data(
         .filter(BudgetThresholdWarning.user_id == current_user.id)
         .all()
     )
+    accts = (
+        db.query(Account)
+        .filter(Account.user_id == current_user.id)
+        .order_by(Account.active.desc(), Account.id.asc())
+        .all()
+    )
+    accts_by_id = {a.id: a for a in accts}
+    txns_by_acct: dict[int, list[Transaction]] = {}
+    for t in txns:
+        if t.account_id is not None:
+            txns_by_acct.setdefault(t.account_id, []).append(t)
 
     profile_out = None
     if profile_row is not None:
@@ -175,8 +206,9 @@ def get_user_data(
             chatTextMode=chat_text_mode(current_user, settings) if chat_enabled else "",
         ),
         profile=profile_out,
-        expenses=[serialize_transaction(t) for t in txns],
-        investments=build_investment_holdings(txns),
+        expenses=[serialize_transaction(t, accts_by_id.get(t.account_id)) for t in txns],
+        accounts=[serialize_account(a, txns_by_acct.get(a.id, [])) for a in accts],
+        investments=build_investment_holdings(txns, accts_by_id),
         subscriptions=[
             SubscriptionSchema(
                 id=s.external_id,
@@ -201,10 +233,20 @@ def get_user_data(
     )
 
 
-def _ledger_fields(expense: ExpenseSchema) -> dict:
-    return {
+def _ledger_fields(expense: ExpenseSchema, owned_accounts: dict[str, Account] | None = None) -> dict:
+    kind_val = expense.kind
+    if "kind" not in expense.model_fields_set:
+        if expense.bucket == "Transfer":
+            kind_val = "transfer"
+        elif expense.type == "credit":
+            kind_val = "income"
+        else:
+            kind_val = "expense"
+
+    fields: dict = {
         "amount": expense.amount,
         "txn_type": expense.type,
+        "kind": kind_val,
         "bucket": expense.bucket,
         "category": expense.category,
         "txn_date": expense.date,
@@ -213,6 +255,15 @@ def _ledger_fields(expense: ExpenseSchema) -> dict:
         "is_investment": expense.isInvestment,
         "asset_type": expense.assetType,
     }
+    if "accountId" in expense.model_fields_set:
+        if expense.accountId is None or expense.accountId == "":
+            fields["account_id"] = None
+        elif owned_accounts is not None:
+            acct = owned_accounts.get(expense.accountId)
+            if acct is None:
+                raise ApiError(404, "Account not found")
+            fields["account_id"] = acct.id
+    return fields
 
 
 def apply_versioned_ledger_fields(row: Transaction, version: int, fields: dict) -> None:
@@ -232,15 +283,19 @@ def _apply_ledger_changes(db: Session, user_id: int, changes: LedgerChanges) -> 
     rows = {row.ledger_id: row for row in ledger.filter(Transaction.ledger_id.in_(ids))} if ids else {}
     if any(ref.ledgerId not in rows or rows[ref.ledgerId].row_version != ref.rowVersion for ref in refs):
         raise ApiError(409, LEDGER_REFRESH)
+    owned_accounts = {
+        a.external_id: a
+        for a in db.query(Account).filter(Account.user_id == user_id).all()
+    }
     for entry in changes.edits:
-        apply_versioned_ledger_fields(rows[entry.ledgerId], entry.rowVersion, _ledger_fields(entry.expense))
+        apply_versioned_ledger_fields(rows[entry.ledgerId], entry.rowVersion, _ledger_fields(entry.expense, owned_accounts))
     for entry in changes.deletes:
         db.delete(rows[entry.ledgerId])
     existing = {
         row.create_key: row for row in ledger.filter(Transaction.create_key.in_(keys))
     } if keys else {}
     for entry in changes.creates:
-        fields = _ledger_fields(entry.expense)
+        fields = _ledger_fields(entry.expense, owned_accounts)
         if entry.key in existing:
             if any(getattr(existing[entry.key], name) != value for name, value in fields.items()):
                 raise ApiError(409, LEDGER_REFRESH)
@@ -353,10 +408,13 @@ def sync_user_data(
 
     response = UserDataSyncResponse(success=True, message="Finance data synced successfully")
     if payload.ledgerChanges is not None:
+        accts_by_id = {
+            a.id: a for a in db.query(Account).filter(Account.user_id == current_user.id).all()
+        }
         rows = (
             db.query(Transaction)
             .filter(Transaction.user_id == current_user.id)
             .order_by(Transaction.id)
         )
-        response.expenses = [serialize_transaction(row) for row in rows]
+        response.expenses = [serialize_transaction(row, accts_by_id.get(row.account_id)) for row in rows]
     return response

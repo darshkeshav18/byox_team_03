@@ -23,6 +23,7 @@ export default function SubscriptionsTab({
   profile,
   subscriptions,
   expenses,
+  accounts = [],
   onOpenAddSubModal,
   onOpenEditSubModal,
   onDeleteSub,
@@ -33,14 +34,14 @@ export default function SubscriptionsTab({
   onDismissTourStep,
 }) {
   const wantsBudget = useMemo(() => {
-    const inc = effectiveIncome(profile?.income || 0, expenses);
+    const inc = effectiveIncome(profile?.income || 0, expenses, null, accounts);
     const wantsPct = profile?.budgetSplits?.wants ?? 30;
     return inc * (wantsPct / 100);
-  }, [profile, expenses]);
+  }, [profile, expenses, accounts]);
 
   const summary = useMemo(
-    () => computeSubscriptionsSummary(subscriptions, expenses, wantsBudget),
-    [subscriptions, expenses, wantsBudget],
+    () => computeSubscriptionsSummary(subscriptions, expenses, wantsBudget, null, accounts),
+    [subscriptions, expenses, wantsBudget, accounts],
   );
 
   return (

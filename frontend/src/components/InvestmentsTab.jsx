@@ -7,6 +7,7 @@ import TourTooltip from './TourTooltip.jsx';
 export default function InvestmentsTab({
   profile,
   expenses,
+  accounts = [],
   assetTypes,
   darkMode,
   onAddInvestment,
@@ -25,8 +26,8 @@ export default function InvestmentsTab({
   const chartInstanceRef = useRef(null);
 
   const summary = useMemo(
-    () => computeInvestmentSummary(profile, expenses, null, assetTypes),
-    [profile, expenses, assetTypes],
+    () => computeInvestmentSummary(profile, expenses, null, assetTypes, accounts),
+    [profile, expenses, assetTypes, accounts],
   );
 
   useEffect(() => {

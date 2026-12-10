@@ -102,6 +102,9 @@ class User(Base):
     threshold_warnings: Mapped[list["BudgetThresholdWarning"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    accounts: Mapped[list["Account"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserProfile(Base):
@@ -169,8 +172,42 @@ class BudgetThresholdWarning(Base):
     user: Mapped["User"] = relationship(back_populates="threshold_warnings")
 
 
+class Account(Base):
+    """Connected or manually tracked bank account, credit card, or wallet."""
+
+    __tablename__ = "accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "external_id", name="uq_account_user_ext_id"),
+        Index("ix_accounts_user_bank_last4", "user_id", "bank", "masked_last4"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    external_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    bank: Mapped[str] = mapped_column(String(64), nullable=False)
+    account_type: Mapped[str] = mapped_column(String(24), default="savings", server_default="savings", nullable=False)
+    masked_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    nickname: Mapped[str] = mapped_column(String(64), nullable=False)
+    balance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    balance_as_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    credit_limit: Mapped[float | None] = mapped_column(Float, nullable=True)
+    include_in_budget: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    include_in_balance: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    needs_setup: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="accounts")
+    transactions: Mapped[list["Transaction"]] = relationship(back_populates="account")
+
+
 class Transaction(Base):
-    """Financial transaction (expense, income credit, or investment holding)."""
+    """Financial transaction (expense, income credit, or transfer)."""
 
     __tablename__ = "transactions"
     __table_args__ = (
@@ -188,8 +225,12 @@ class Transaction(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    account_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     amount: Mapped[float] = mapped_column(Float, nullable=False)
     txn_type: Mapped[str] = mapped_column(String(16), default="debit", nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="expense", server_default="expense", nullable=False)
     bucket: Mapped[str] = mapped_column(String(32), nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False)
     txn_date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
@@ -199,6 +240,8 @@ class Transaction(Base):
     asset_type: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     bank: Mapped[str | None] = mapped_column(String(64), nullable=True)
     available_balance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    transfer_pair_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    suggested_transfer_pair_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     capture_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
@@ -207,6 +250,7 @@ class Transaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="transactions")
+    account: Mapped["Account | None"] = relationship(back_populates="transactions")
     capture_aliases: Mapped[list["CaptureAlias"]] = relationship(
         back_populates="transaction", cascade="all, delete-orphan"
     )

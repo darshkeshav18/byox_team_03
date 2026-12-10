@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getStoredToken } from '../lib/api.js';
@@ -16,6 +16,12 @@ import TourTooltip from './TourTooltip.jsx';
 
 export default function ExpensesTab({
   expenses,
+  accounts = [],
+  selectedAccountId = 'all',
+  onSelectAccount,
+  onFlipTransactionKind,
+  onConfirmSuggestedTransfer,
+  onDismissSuggestedTransfer,
   onOpenExpenseModal,
   onDeleteExpense,
   onApplySuggestedCategory,
@@ -25,6 +31,9 @@ export default function ExpensesTab({
   const [filterType, setFilterType] = useState('all');
   const [filterBucket, setFilterBucket] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [localAcctFilter, setLocalAcctFilter] = useState('all');
+  const effectiveAcctFilter = onSelectAccount ? selectedAccountId : localAcctFilter;
+  const setAcctFilter = onSelectAccount || setLocalAcctFilter;
   const [suggestions, setSuggestions] = useState({});
   const [autoCategorized, setAutoCategorized] = useState({});
   const [rememberable, setRememberable] = useState({});
@@ -96,16 +105,22 @@ export default function ExpensesTab({
   const filteredList = useMemo(() => {
     let list = getCurrentMonthTransactions(expenses);
 
-    if (filterType === 'expense') {
-      list = list.filter((x) => x.type !== 'credit');
-    } else if (filterType === 'income') {
-      list = list.filter((x) => x.type === 'credit');
+    if (effectiveAcctFilter && effectiveAcctFilter !== 'all') {
+      list = list.filter((x) => x.accountId === effectiveAcctFilter);
     }
 
-    if (filterType !== 'income') {
+    if (filterType === 'transfer') {
+      list = list.filter((x) => x.kind === 'transfer' || x.bucket === 'Transfer');
+    } else if (filterType === 'expense') {
+      list = list.filter((x) => x.kind !== 'transfer' && x.bucket !== 'Transfer' && x.type !== 'credit');
+    } else if (filterType === 'income') {
+      list = list.filter((x) => x.kind !== 'transfer' && x.bucket !== 'Transfer' && x.type === 'credit');
+    }
+
+    if (filterType !== 'income' && filterType !== 'transfer') {
       if (filterBucket !== 'all') {
         if (filterBucket === 'Savings') {
-          list = list.filter((x) => x.bucket === 'Savings' && x.type !== 'credit');
+          list = list.filter((x) => x.bucket === 'Savings' && x.type !== 'credit' && x.kind !== 'transfer');
         } else {
           list = list.filter((x) => x.bucket === filterBucket);
         }
@@ -127,7 +142,20 @@ export default function ExpensesTab({
     }
 
     return [...list].sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [expenses, filterType, filterBucket, filterCategory]);
+  }, [expenses, effectiveAcctFilter, filterType, filterBucket, filterCategory]);
+
+  const suggestedPairs = useMemo(() => {
+    const byId = new Map();
+    expenses.forEach((x) => {
+      if (x.suggestedTransferPairId && x.kind !== 'transfer') {
+        if (!byId.has(x.suggestedTransferPairId)) byId.set(x.suggestedTransferPairId, []);
+        byId.get(x.suggestedTransferPairId).push(x);
+      }
+    });
+    return Array.from(byId.entries());
+  }, [expenses]);
+
+  const hasTransfersInView = filteredList.some((x) => x.kind === 'transfer' || x.bucket === 'Transfer');
 
   return (
     <div id="tab-expenses" className="tab-content active">
@@ -155,9 +183,29 @@ export default function ExpensesTab({
               <option value="all">All Txn Types</option>
               <option value="expense">Expenses Only</option>
               <option value="income">Income Only</option>
+              <option value="transfer">Transfers Only</option>
             </select>
 
-            {filterType !== 'income' && (
+            {accounts.length > 0 && (
+              <select
+                id="filter-account"
+                className="select-filter"
+                value={effectiveAcctFilter || 'all'}
+                onChange={(e) => setAcctFilter(e.target.value)}
+              >
+                <option value="all">All Accounts</option>
+                {accounts
+                  .filter((a) => a.active !== false)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nickname}
+                      {a.maskedLast4 ? ` (••${a.maskedLast4})` : ''}
+                    </option>
+                  ))}
+              </select>
+            )}
+
+            {filterType !== 'income' && filterType !== 'transfer' && (
               <>
                 <select
                   id="filter-bucket"
@@ -192,6 +240,40 @@ export default function ExpensesTab({
           </div>
         </div>
 
+        {suggestedPairs.map(([sugId, pairRows]) => (
+          <div key={sugId} className="suggested-transfer-banner">
+            <span>
+              <strong>Possible own-account transfer detected</strong> (₹{formatNumber(pairRows[0]?.amount || 0)} across{' '}
+              {pairRows.map((p) => p.accountLabel || p.bank || 'Account').join(' ↔ ')})
+            </span>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+                onClick={() => onConfirmSuggestedTransfer?.(sugId)}
+              >
+                Confirm Transfer
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ fontSize: '0.75rem', padding: '0.3rem 0.65rem' }}
+                onClick={() => onDismissSuggestedTransfer?.(sugId)}
+              >
+                Keep Separate
+              </button>
+            </div>
+          </div>
+        ))}
+
+        {hasTransfersInView && (
+          <p className="transfer-exclusion-note">
+            Rows marked <strong>Transfer</strong> (such as credit card bill payments and own-account transfers) are
+            shown for audit completeness and are excluded from 50/30/20 spending totals.
+          </p>
+        )}
+
         {filteredList.length === 0 ? (
           <div id="expenses-empty-state" className="empty-state">
             <ReceiptText />
@@ -204,26 +286,40 @@ export default function ExpensesTab({
               <thead>
                 <tr>
                   <th>Date</th>
+                  <th>Account</th>
                   <th>Bucket</th>
                   <th>Category</th>
                   <th>Note</th>
                   <th>Amount</th>
-                  <th style={{ width: '100px', textAlign: 'center' }}>Actions</th>
+                  <th style={{ width: '125px', textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
               <tbody id="expenses-table-body">
                 {filteredList.map((exp) => {
+                  const isTransfer = exp.kind === 'transfer' || exp.bucket === 'Transfer';
                   const isCredit = exp.type === 'credit';
                   const bucketLower = (exp.bucket || 'wants').toLowerCase();
-                  const bClass = isCredit ? 'category-needs-badge' : `category-${bucketLower}-badge`;
-                  const amtSign = isCredit ? '+' : '-';
-                  const amtColor = isCredit ? 'var(--color-needs)' : 'var(--text-primary)';
-                  const bucketLabel = isCredit ? 'Income' : exp.bucket;
-                  const suggestion = suggestionForRow(exp, suggestions);
+                  const bClass = isTransfer
+                    ? 'category-transfer-badge'
+                    : isCredit
+                      ? 'category-needs-badge'
+                      : `category-${bucketLower}-badge`;
+                  const amtSign = isTransfer ? '⇄ ' : isCredit ? '+' : '-';
+                  const amtColor = isTransfer
+                    ? 'var(--text-secondary)'
+                    : isCredit
+                      ? 'var(--color-needs)'
+                      : 'var(--text-primary)';
+                  const bucketLabel = isTransfer ? 'Transfer' : isCredit ? (exp.kind === 'expense' ? 'Refund' : 'Income') : exp.bucket;
+                  const acctDisplay = exp.accountLabel || exp.bank || 'Primary';
+                  const suggestion = isTransfer ? null : suggestionForRow(exp, suggestions);
 
                   return (
                     <tr key={exp.id || `${exp.date}-${exp.amount}-${exp.note}`}>
                       <td data-label="Date">{formatDate(exp.date)}</td>
+                      <td data-label="Account">
+                        <span className="ledger-account-chip">{acctDisplay}</span>
+                      </td>
                       <td data-label="Bucket">
                         <span className={`category-badge ${bClass}`}>{bucketLabel}</span>
                       </td>
@@ -303,6 +399,17 @@ export default function ExpensesTab({
                       </td>
                       <td data-label="Actions">
                         <div className="table-actions">
+                          {onFlipTransactionKind && (
+                            <button
+                              type="button"
+                              className="btn-table btn-table-flip"
+                              onClick={() => onFlipTransactionKind(exp)}
+                              title={isTransfer ? 'Flip Transfer back to Expense' : 'Mark as Transfer (excluded from spend)'}
+                              aria-label={isTransfer ? 'Flip to expense' : 'Mark as transfer'}
+                            >
+                              <ArrowLeftRight />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-table btn-table-edit"

@@ -7,6 +7,7 @@ export default function GoalsTab({
   profile,
   goals,
   expenses,
+  accounts = [],
   onOpenAddGoalModal,
   onOpenEditGoalModal,
   onDeleteGoal,
@@ -15,10 +16,10 @@ export default function GoalsTab({
   onDismissTourStep,
 }) {
   const goalCards = useMemo(() => {
-    const effInc = effectiveIncome(profile?.income || 0, expenses);
+    const effInc = effectiveIncome(profile?.income || 0, expenses, null, accounts);
     const savSplit = profile?.budgetSplits?.savings ?? 20;
     return goals.map((g) => computeGoalProgress(g, effInc, savSplit, expenses));
-  }, [profile, goals, expenses]);
+  }, [profile, goals, expenses, accounts]);
 
   return (
     <div id="tab-goals" className="tab-content active">

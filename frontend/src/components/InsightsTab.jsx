@@ -11,15 +11,15 @@ import {
 } from '../lib/budgetMath.js';
 import TourTooltip from './TourTooltip.jsx';
 
-export default function InsightsTab({ profile, expenses, darkMode, activeTourStep, onDismissTourStep }) {
+export default function InsightsTab({ profile, expenses, accounts = [], darkMode, activeTourStep, onDismissTourStep }) {
   const allocCanvasRef = useRef(null);
   const subcatCanvasRef = useRef(null);
   const momCanvasRef = useRef(null);
   const chartsRef = useRef({ allocation: null, subcat: null, mom: null });
 
-  const foodStats = useMemo(() => getFoodDeliveryStats(expenses), [expenses]);
+  const foodStats = useMemo(() => getFoodDeliveryStats(expenses, null, accounts), [expenses, accounts]);
 
-  const spentByCategory = useMemo(() => computeMonthlySpentByCategory(expenses), [expenses]);
+  const spentByCategory = useMemo(() => computeMonthlySpentByCategory(expenses, null, accounts), [expenses, accounts]);
 
   const topCategories = useMemo(
     () =>
@@ -48,8 +48,8 @@ export default function InsightsTab({ profile, expenses, darkMode, activeTourSte
       if (inst) inst.destroy();
     });
 
-    const income = effectiveIncome(profile.income || 0, expenses);
-    const spent = computeMonthlySpent(expenses);
+    const income = effectiveIncome(profile.income || 0, expenses, null, accounts);
+    const spent = computeMonthlySpent(expenses, null, accounts);
     const splits = profile.budgetSplits || { needs: 50, wants: 30, savings: 20 };
 
     if (allocCanvasRef.current) {

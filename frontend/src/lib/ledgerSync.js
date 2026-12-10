@@ -1,5 +1,5 @@
 const EDITABLE_FIELDS = [
-  'amount', 'type', 'bucket', 'category', 'date', 'note',
+  'amount', 'type', 'kind', 'accountId', 'bucket', 'category', 'date', 'note',
   'isRecurring', 'isInvestment', 'assetType',
 ];
 

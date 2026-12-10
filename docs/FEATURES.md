@@ -167,3 +167,13 @@ When slider $A \in \{\text{needs}, \text{wants}, \text{savings}\}$ changes to va
 | `BankParsersJS` & `onSimulatedAppNotificationPosted` (`app.js:2922–3200`) | Orphaned 3-bank JS parser & overlay simulator whose DOM elements were removed in commit `fb9499b` | Dropped (replaced by authoritative `backend/services/bank_parsers.py`) |
 | `html2pdf.js` CDN script (`index.html:12`) | Loaded in `<head>` but unused (PDF moved server-side) | Dropped |
 | `forgotPasswordAlert()` (`index.html:47`) | Called `onclick="forgotPasswordAlert()"` in Login form, undefined in `app.js` | Kept link displaying `"Password reset isn't available yet. Please contact support."` (Possible future feature: token-based email password reset flow) |
+
+---
+
+## 8. Multi-Account Tracking, Credit Cards & Transfers (`multi-account`)
+
+- **Accounts Management (`AccountsTab.jsx`, `AccountModal.jsx`, `/api/accounts`):** Track multiple `savings`, `current`, `credit_card`, `wallet`, or `other` accounts with bank name, **last-4 masked digits only** (`masked_last4`), custom nickname, tracked balance (or `"Not tracked"`), `balance_as_of`, optional `credit_limit`, duplicate merge, deactivate, and per-account `include_in_budget` / `include_in_balance` toggles.
+- **Auto-Detection & Balance Updates (`/api/ingest`):** Supports Axis Bank alongside SBI, HDFC, Canara, Union Bank, and SuperMoney; extracts masked last-4 digits and `Avl Bal` / `Avl Lmt`; auto-creates unseen `(bank, last4)` accounts with `needs_setup = true` to show a one-time Dashboard/Accounts configuration banner; and runs Stage-2 5-second deduplication per account.
+- **Credit Card & Transfer Accounting (`kind = expense | income | transfer`):** Credit card purchases count once at swipe time (when `include_in_budget = true`), card refunds/reversals reduce spend (`signed_spend_effect`), credit card bill payments and paired own-account transfers classify as `Transfer` and are excluded from 50/30/20 budgets, analytics charts, subscriptions, threshold alerts, and PDF/PPTX audits, and any ledger row can be flipped `Transfer <-> Expense` cleanly via `PATCH /api/transactions/{ledger_id}/kind`.
+- **Dashboard & Ledger Scope Filtering:** Switch Dashboard balance/buckets or filter the Ledger by individual account or `"All Budget Accounts"`. Available Balance sums active included deposit accounts when tracked, falling back seamlessly to monthly budget headroom when balances are not tracked.
+
