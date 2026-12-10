@@ -18,6 +18,7 @@ from backend.tests.test_phase2_auth_sync import client_and_db
 
 @pytest.fixture()
 def free_settings(monkeypatch):
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "false")
     monkeypatch.setenv("LLM_PROVIDER", "gemini_free")
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
     monkeypatch.setenv("CHAT_PUBLIC_ENABLED", "true")
@@ -90,7 +91,7 @@ def test_free_chat_exact_wire_payload_and_local_ledger(
         "contents": [{"role": "user", "parts": [{"text": "top_spending_category"}]}],
         "generationConfig": {
             "maxOutputTokens": 128,
-            "thinkingConfig": {"thinkingLevel": "low"},
+            "thinkingConfig": {"thinkingLevel": "LOW"},
             "responseMimeType": "application/json",
             "responseJsonSchema": {"type": "string", "enum": ["top_spending_category", "clarify"]},
         },

@@ -4,6 +4,7 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
+      "includeFiles": "backend/skills/**",
       "excludeFiles": "{frontend/**,android/**,docs/**,.venv/**,backend/tests/**,shared/**,docker/**,*.db,*.sqlite*}"
     }
   },

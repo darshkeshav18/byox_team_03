@@ -24,6 +24,7 @@ def mode_settings(monkeypatch):
         "CHAT_TEXT_ALLOWLIST": "sammie_b",
         "CHAT_PUBLIC_ENABLED": "false",
         "CHAT_DAILY_GLOBAL_LIMIT": "10",
+        "CHAT_SKILLS_ENABLED": "false",
     }.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
@@ -54,6 +55,75 @@ def chat(client, headers, receipt, message, conversation=()):
 
 def model_result(text):
     return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def test_flash_lite_routes_once_then_uses_local_fallback(client_and_db, mode_settings, monkeypatch):
+    client, sessions = client_and_db
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "true")
+    get_settings.cache_clear()
+    headers = admin(client, sessions, "sammie_b")
+    receipt = grant(client, headers, "synthetic")
+    replies = iter([
+        json.dumps({"skill": "list_transactions", "slots": {"limit": 10}, "confidence": 0.97,
+                    "needs_clarification": False, "clarification_question": None}),
+        '{"skill":"list_transactions","slots":{"ledger_id":"other-owner"}}',
+        ProviderBusy("Quota"),
+    ])
+    calls = []
+
+    def respond(_key, method, _payload, _timeout):
+        calls.append(method)
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return model_result(reply)
+
+    monkeypatch.setattr(text_gemini, "gemini_post", respond)
+    listed = chat(client, headers, receipt, "Show my last 10 transactions")
+    assert listed.status_code == 200
+    assert listed.json()["transactions"] == []
+    for _ in range(2):
+        fallback = chat(client, headers, receipt, "Can I export to Excel?")
+        assert fallback.status_code == 200
+        assert "Monthly Audit" in fallback.json()["reply"]
+    assert calls == ["gemini-3.5-flash-lite:generateContent"] * 3
+
+
+@pytest.mark.parametrize(("question", "skill", "slots", "tool", "expected"), [
+    ("What did I spend on food last week?", "spending_summary", {"category": "Food"}, "spending", "No transactions yet"),
+    ("How much did I spend on food in March 2019?", "spending_summary", {}, "spending", "01 Mar 2019"),
+    ("How much did I spend on Swiggy?", "merchant_spending", {"merchant": "Swiggy"}, "merchant_spending", "exact merchant label"),
+    ("How much is left in my Wants budget?", "budget_status", {"bucket": "Wants"}, "budget", "budget"),
+    ("Which subscriptions am I not using?", "subscriptions", {}, "subscriptions", "No subscriptions found"),
+    ("When will I reach my Bike goal?", "goals", {"goal": "Bike"}, "goals", "set any savings goals"),
+    ("Compare with last month", "compare_periods", {}, "spending", "No transactions yet"),
+    ("How do I change my 50/30/20 split?", "help", {}, "help", "Save Split Allocations"),
+    ("How do I export to Excel?", "help", {}, "help", "PowerPoint"),
+    ("Is mahine food pe kitna kharcha hua?", "spending_summary", {"category": "Food"}, "spending", "No transactions yet"),
+])
+def test_prd_skill_categories_through_flash_lite(
+    client_and_db, mode_settings, monkeypatch, question, skill, slots, tool, expected,
+):
+    client, sessions = client_and_db
+    monkeypatch.setenv("CHAT_SKILLS_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+    get_settings.cache_clear()
+    headers = admin(client, sessions, "sammie_b")
+    receipt = grant(client, headers, "synthetic")
+    calls = []
+
+    def respond(_key, method, _payload, _timeout):
+        calls.append(method)
+        return model_result(json.dumps({"skill": skill, "slots": slots, "confidence": 0.99,
+                                        "needs_clarification": False, "clarification_question": None}))
+
+    monkeypatch.setattr(text_gemini, "gemini_post", respond)
+    result = chat(client, headers, receipt, question)
+    assert result.status_code == 200
+    assert result.json()["toolsUsed"] == [tool]
+    assert expected in result.json()["reply"]
+    assert calls == ["gemini-3.5-flash-lite:generateContent"]
 
 
 def test_guard_refreshes_policy_and_consent(client_and_db, mode_settings, monkeypatch):
@@ -93,6 +163,7 @@ def test_two_calls_and_redaction(client_and_db, mode_settings, monkeypatch):
     def respond(key, method, payload, timeout):
         assert method == "gemini-3.5-flash-lite:generateContent"
         assert 0 < timeout <= 3
+        assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
         calls.append(payload)
         return model_result('{"tool":"subscriptions"}' if len(calls) == 1 else "Here’s what I found. {answer}")
 

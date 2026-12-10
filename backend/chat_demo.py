@@ -14,7 +14,11 @@ def main() -> None:
     hosted = parser.add_mutually_exclusive_group()
     hosted.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
     hosted.add_argument("--gemini-browser", action="store_true", help="Enable Gemini for the seeded synthetic browser account.")
+    parser.add_argument("--understanding-demo", action="store_true",
+                        help="Seed extra synthetic expenses and enable local category editing.")
     args = parser.parse_args()
+    if args.understanding_demo and (args.evaluate_gemini or args.gemini_browser):
+        parser.error("The understanding demo runs locally without Gemini.")
     enable_gemini = args.evaluate_gemini or args.gemini_browser
     demo_key = os.environ.get("GEMINI_API_KEY", "") if enable_gemini else ""
     if enable_gemini and not demo_key:
@@ -46,6 +50,12 @@ def main() -> None:
             "VERCEL": "",
             "VERCEL_ENV": "",
         })
+
+        if args.understanding_demo:
+            os.environ["CHAT_EDIT_ENABLED"] = "true"
+        if args.evaluate_gemini:
+            os.environ.setdefault("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+            os.environ["CHAT_SKILLS_ENABLED"] = "true"
 
         from alembic import command
         from alembic.config import Config
@@ -81,6 +91,14 @@ def main() -> None:
                     ("demo-cafe-last", 300, month_offset(today, -1)),
                 )
             ]
+            if args.understanding_demo:
+                yesterday = (today - timedelta(days=1)).isoformat()
+                account.transactions.extend(
+                    Transaction(external_id=f"intent-{index}", amount=amount, txn_type="debit",
+                                bucket="Needs", category="Other Needs", txn_date=yesterday,
+                                note=f"Merchant: {merchant}", source_type="web")
+                    for index, (merchant, amount) in enumerate((("Swiggy", 350), ("Swiggy", 850), ("Netflix", 199)))
+                )
             account.subscriptions = [
                 Subscription(
                     external_id="demo-stream", name="Example Streaming", cost=199,

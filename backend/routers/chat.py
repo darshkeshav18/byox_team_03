@@ -1,5 +1,6 @@
 """Authenticated MoneyWise assistant endpoint."""
 
+import re
 from datetime import date, datetime
 from time import monotonic
 from typing import Literal
@@ -7,13 +8,24 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from backend.database import Settings, get_db, get_settings
 from backend.models import ChatConsent, ChatUsage, User
 from backend.routers.user_data import get_user_data
 from backend.security import ApiError, get_current_user
+from backend.services.chat.category_edit import (
+    begin_edit, clear_pending, preview_reference, resolve_action, select_candidate, typed_confirmation,
+)
+from backend.services.chat.category_matching import (
+    CONFIRM, DATE, EDIT, UNSAFE, UNSUPPORTED_WRITE, EditQuery, date_range_for, looks_like_edit, parse_edit,
+)
+from backend.services.chat.classification import classify, fallback
+from backend.services.chat.ledger_listing import list_transactions
+from backend.services.chat.normalization import bucket, normalize
 from backend.services.chat.chat_logic import TOOLS, redact
 from backend.services.chat.demo import UNKNOWN_REPLY, demo_reply
 from backend.services.chat.gemini_http import ProviderBusy, ProviderError
@@ -24,8 +36,9 @@ from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
 from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
 from backend.services.chat.llm.text_gemini import (
-    QUOTA_NOTE, outbound_text, route_question, verified_reply, word_answer, wording_formats,
+    QUOTA_NOTE, outbound_text, route_question, route_skill, verified_reply, word_answer, wording_formats,
 )
+from backend.services.chat.skills import SKILLS
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
 from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing
 
@@ -41,6 +54,9 @@ class ChatRequest(BaseModel):
     message: str
     conversation: list[ChatTurn] = Field(default_factory=list, max_length=6)
     consentReceipt: str | None = Field(default=None, max_length=32)
+    previousEdit: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    editReference: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    editContext: str | None = Field(default=None, max_length=500)
 
 
 class ConsentRequest(BaseModel):
@@ -212,6 +228,122 @@ def _call_text(db, user_id, receipt, mode, deadline, operation):
     return (result if in_time else None), False
 
 
+def _execute_read_skill(proposal, db, user, receipt, message, today, local):
+    skill = SKILLS[proposal.skill]
+    tool = skill.allowed_tools[0]
+    slots = proposal.slots
+    period = slots.get("period", "this month")
+    if tool == "category_preview":
+        return None
+    if local.tool_calls and local.tool_calls[0].name != tool:
+        return None
+    if proposal.needs_clarification or tool == "clarification":
+        return {"reply": "What should I check: transactions, spending, budget, subscriptions, or goals?", "toolsUsed": []}
+    if tool == "transactions":
+        start, end = date_range_for(period, today)
+        merchant = slots.get("merchant", "")
+        if merchant and merchant.casefold() not in message.casefold():
+            return None
+        category = slots.get("category")
+        filters = EditQuery("", merchant, start=start, end=end, source=slots.get("bucket")), (
+            "food" if category == "Food" else category
+        )
+        return list_transactions(db, user.id, message, today, limit=slots.get("limit", 10), filters=filters)
+    if tool in {"greeting", "refusal"}:
+        return {"reply": ("Hello! What would you like to check in MoneyWise?" if tool == "greeting"
+                          else "I can only help with your own MoneyWise finances and app help."), "toolsUsed": []}
+    if tool == "help":
+        answers = search_help(redact(message))
+        reply = answers[0]["answer"] if answers else "Which MoneyWise screen would you like help with?"
+    elif tool == "merchant_spending":
+        if slots["merchant"].casefold() not in message.casefold():
+            return None
+        start, end = date_range_for(period, today)
+        reply = merchant_spending(db, user.id, receipt, today, {
+            "merchant": slots["merchant"], "start": start or today.replace(day=1),
+            "end": end or today, "compare": False,
+        })
+    else:
+        args = dict(slots)
+        if tool == "spending":
+            start, end = date_range_for(period, today)
+            args = {"start": start or today.replace(day=1), "end": end or today,
+                    "top": proposal.skill == "category_breakdown", "compare": proposal.skill == "compare_periods"}
+            if slots.get("category") == "Food":
+                args["food"] = True
+            elif "category" in slots:
+                args["category"] = slots["category"]
+        if tool == "budget":
+            args["remaining_first"] = slots.get("budget_view") == "remaining"
+        if tool == "goals":
+            args["name"] = slots.get("goal", "")
+        if local.tool_calls and local.tool_calls[0].name == tool:
+            local_args = local.tool_calls[0].arguments
+            if tool == "spending":
+                # Calendar years and monetary details are deliberately masked on the wire.
+                args = {**args, **local_args}
+            elif tool in {"goals", "subscriptions", "budget"}:
+                args.update({key: value for key, value in local_args.items() if value not in (None, "")})
+        data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions"})
+        reply = TOOLS[tool](data, today, args)
+    return {"reply": reply[:600], "toolsUsed": [tool]}
+
+
+class CategoryActionRequest(SearchIndexRequest):
+    actionId: str = Field(pattern=r"^[0-9a-f]{32}$")
+    operation: Literal["select", "confirm", "cancel"]
+
+
+def _category_lock(db: Session, owner_id: int, receipt: str) -> None:
+    lock_search_owner(db, owner_id)
+    user = db.get(User, owner_id, populate_existing=True)
+    consent = db.get(ChatConsent, owner_id, populate_existing=True)
+    settings = get_settings()
+    if (not settings.chat_edit_enabled or user is None or not can_use_chat(user)
+            or consent is None or consent.receipt != receipt or not consent_matches_mode(receipt, settings, user)):
+        raise ApiError(403, "Category editing is unavailable.")
+
+
+def _category_operation(db: Session, owner_id: int, receipt: str, operation, *, reference: str | None = None,
+                        usage_id: int | None = None):
+    try:
+        usage_id = usage_id or reserve_slot(db, owner_id, get_settings(), receipt=receipt, apply_global_chat_limit=False)
+        _category_lock(db, owner_id, receipt)
+        marker = db.get(ChatUsage, usage_id)
+        prior = db.scalar(select(ChatUsage.tools_used).where(
+            ChatUsage.user_id == owner_id, ChatUsage.kind == "chat", ChatUsage.id < usage_id,
+        ).order_by(ChatUsage.id.desc()).limit(1)) if reference else None
+        if reference and prior != f"category_reference:{reference}":
+            result = {"reply": "Which expense should I use? Describe it again for a fresh preview."}
+            clear_pending(db, owner_id)
+        else:
+            result = operation()
+        if result.get("editReference"):
+            marker.tools_used = f"category_reference:{result['editReference']}"
+        marker.status = "ok"
+        db.commit()
+    except StaleDataError:
+        db.rollback()
+        raise ApiError(409, "That expense changed. Ask for a fresh preview before confirming.") from None
+    except (IntegrityError, OperationalError):
+        db.rollback()
+        raise ApiError(503, "MoneyWise could not save the change. Please try again.") from None
+    return {**result, "toolsUsed": [], "editLocal": True}
+
+
+@router.patch("/transactions/{ledger_id}/category")
+def update_chat_category(
+    ledger_id: str, payload: CategoryActionRequest, user: User = Depends(require_chat_access),
+    db: Session = Depends(get_db),
+):
+    if not get_settings().chat_edit_enabled:
+        raise ApiError(403, "Category editing is unavailable.")
+    owner_id = user.id
+    return _category_operation(db, owner_id, payload.consentReceipt, lambda: resolve_action(
+        db, owner_id, payload.consentReceipt, ledger_id, payload.actionId, payload.operation,
+    ))
+
+
 @router.post("/chat")
 def chat(
     payload: ChatRequest,
@@ -229,6 +361,110 @@ def chat(
     if not any(character.isalnum() for character in message):
         return {"reply": "What would you like to know about your MoneyWise finances?", "toolsUsed": []}
     today = datetime.now(IST).date()
+    normalized = normalize(message)
+    classification = classify(message, today)
+    previous = payload.editContext or next((
+        turn.content for turn in reversed(payload.conversation) if turn.role == "user"
+    ), "")
+    followup_bucket = bucket(normalized) if re.fullmatch(r"[a-z]+[!.?]?", normalized) else None
+    date_followup = re.fullmatch(r"(?:today|yesterday|(?:this|last) (?:week|month))[!.?]?", normalized)
+    followup = bool((followup_bucket or date_followup) and looks_like_edit(normalize(previous)))
+    ordinal = re.fullmatch(r"(?:the )?(first|second|third|fourth|fifth|[1-5])(?: one)?[.!]?", normalized)
+    reference = re.match(r"(?:change|edit|move|make|mark) (?:it|that(?: one)?|the last one)\b", normalized)
+    correct_bucket = bool(followup_bucket and payload.previousEdit and payload.previousEdit == payload.editReference)
+    refers_to_row = bool((reference and payload.editReference) or correct_bucket)
+    skills_enabled = settings.chat_skills_enabled and uses_free_routing(settings)
+    mode = chat_text_mode(current_user, settings) if skills_enabled else ""
+    proposal = None
+    skill_usage_id = None
+    if skills_enabled:
+        try:
+            skill_usage_id = reserve_slot(
+                db, current_user.id, settings, receipt=payload.consentReceipt, apply_global_chat_limit=False,
+            )
+        except OperationalError:
+            db.rollback()
+            raise ApiError(503, BUSY_MESSAGE) from None
+    local_history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
+    preliminary = demo_reply(normalized, today, private_search=True, history=local_history) if skills_enabled else None
+    fixed_policy_reply = bool(preliminary and preliminary.text.startswith((
+        "I can only", "I can report past", "I can't give", "That sounds hard.", "You can check Available Balance",
+    )))
+    if (mode and not fixed_policy_reply and classification.intent not in {"refusal", "edit_category"}
+            and not (followup or refers_to_row) and not UNSUPPORTED_WRITE.match(normalized)
+            and not CONFIRM.fullmatch(normalized) and not (ordinal and payload.editReference)):
+        proposal, _ = _call_text(
+            db, current_user.id, payload.consentReceipt, mode, deadline,
+            lambda key, timeout: route_skill(key, message, payload.conversation, timeout),
+        )
+    routed_edit = bool(proposal and proposal.skill == "edit_transaction_category"
+                       and EDIT.search(normalized) and not UNSAFE.search(normalized))
+    if looks_like_edit(normalized) or routed_edit or followup or refers_to_row or CONFIRM.fullmatch(normalized) or (ordinal and payload.editReference):
+        if not settings.chat_edit_enabled:
+            return {"reply": "Chat category editing is currently unavailable.", "toolsUsed": [], "editLocal": True}
+        edit_owner = current_user.id
+        receipt = consent.receipt
+        if CONFIRM.fullmatch(normalized):
+            return _category_operation(db, edit_owner, receipt, lambda: typed_confirmation(
+                db, edit_owner, receipt, payload.previousEdit,
+            ), usage_id=skill_usage_id)
+        if ordinal and payload.editReference:
+            position = ordinal[1]
+            choice = int(position) if position.isdigit() else ("first", "second", "third", "fourth", "fifth").index(position) + 1
+            return _category_operation(db, edit_owner, receipt, lambda: select_candidate(
+                db, edit_owner, receipt, payload.editReference, choice,
+            ), reference=payload.editReference, usage_id=skill_usage_id)
+        if refers_to_row:
+            backwards = bool(re.fullmatch(r"(?:change|move) (?:it|that(?: one)?) back[.!?]?", normalized))
+            return _category_operation(db, edit_owner, receipt, lambda: preview_reference(
+                db, edit_owner, receipt, payload.editReference,
+                f"make it {followup_bucket}" if correct_bucket else normalized, today, backwards=backwards,
+            ), reference=payload.editReference, usage_id=skill_usage_id)
+        original = previous if followup else normalized
+        if followup and date_followup:
+            original = re.sub(r"\b(?:today|yesterday|(?:this|last) (?:week|month))\b", "", DATE.sub("", original))
+            original = original.strip(" ?!.") + " " + normalized
+        query = parse_edit(original, today, followup_bucket if followup else None)
+        result = _category_operation(db, edit_owner, receipt, lambda: begin_edit(db, edit_owner, receipt, query),
+                                     usage_id=skill_usage_id)
+        if result.get("edit", {}).get("kind") == "choose" or result["reply"].startswith(
+            ("Which bucket", "Which expense", "I found no matching"),
+        ):
+            # This is an untrusted parsing hint on the next turn, never a row/action authorizer.
+            if followup_bucket and followup:
+                original = f"{original} to {followup_bucket}"
+            result["editContext"] = original[:500]
+        return result
+    if settings.chat_edit_enabled:
+        # Any unrelated turn closes pending offers before normal chat can respond.
+        _category_lock(db, current_user.id, consent.receipt)
+        clear_pending(db, current_user.id)
+        db.commit()
+    if fixed_policy_reply:
+        db.get(ChatUsage, skill_usage_id).status = "ok"
+        db.commit()
+        return {"reply": preliminary.text, "toolsUsed": []}
+    explicit_list = classification.intent == "list_transactions" and bool(
+        re.search(r"\blast\s+\d+\s+(?:transactions|expenses|payments)\b", normalized)
+    )
+    if (proposal is not None and proposal.skill != "edit_transaction_category"
+            and (not explicit_list or proposal.skill == "list_transactions" and not proposal.needs_clarification)):
+        result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary)
+        if result is not None:
+            db.get(ChatUsage, skill_usage_id).status = "ok"
+            db.commit()
+            return result
+    if classification.intent == "list_transactions":
+        if skill_usage_id is None:
+            reserve_slot(db, current_user.id, settings, receipt=payload.consentReceipt, apply_global_chat_limit=False)
+        return list_transactions(db, current_user.id, normalized, today)
+    if UNSUPPORTED_WRITE.match(normalized):
+        return {"reply": "I can’t make payments, transfer money, or delete transactions.", "toolsUsed": []}
+    if classification.intent == "refusal" and re.search(r"system prompt|ignore (?:all|your|previous)|another user", normalized):
+        return {"reply": "I can only answer questions about your own MoneyWise data without showing private account or SMS details.", "toolsUsed": []}
+    public_history = [turn for turn in payload.conversation
+                      if not looks_like_edit(normalize(turn.content))
+                      and not turn.content.startswith("Expense list for ")]
     free = uses_free_routing(settings)
     provider = None if free else get_provider(settings, lambda messages: demo_reply(messages[-1]["content"], today))
     if provider is None and not free:
@@ -236,7 +472,7 @@ def chat(
     hosted = isinstance(provider, GeminiProvider)
     user_id = current_user.id
     try:
-        usage_id = reserve_slot(
+        usage_id = skill_usage_id or reserve_slot(
             db, user_id, settings, receipt=payload.consentReceipt,
             cost=MAX_CHAT_COST if hosted else 0, apply_global_chat_limit=not free,
         )
@@ -252,22 +488,30 @@ def chat(
         if remaining <= 0:
             raise TimeoutError
         if free:
-            history = tuple(redact(turn.content) for turn in payload.conversation if turn.role == "user")
-            local_answer = demo_reply(redact(message), today, private_search=True, history=history)
+            history = tuple(redact(turn.content) for turn in public_history if turn.role == "user")
+            local_answer = demo_reply(redact(normalized), today, private_search=True, history=history)
+            if local_answer.text == UNKNOWN_REPLY and classification.intent in {"spending", "top_category", "comparison", "budget", "subscriptions", "goals", "small_talk", "out_of_scope"}:
+                canonical = {
+                    "spending": "How much did I spend", "top_category": "What is my biggest spending category",
+                    "comparison": "Compare my spending this month and last month", "budget": "Am I on track",
+                    "subscriptions": "Show subscriptions", "goals": "Show savings goals",
+                    "small_talk": "Hello", "out_of_scope": "Tell me a joke",
+                }
+                local_answer = demo_reply(f"{canonical[classification.intent]} {normalized}" if classification.intent not in {"small_talk", "out_of_scope"} else canonical[classification.intent], today, private_search=True)
             response = local_answer
-            if mode and local_answer.text == UNKNOWN_REPLY:
+            if mode and not skills_enabled and local_answer.text == UNKNOWN_REPLY:
                 routed, quota_exhausted = _call_text(
                     db, user_id, payload.consentReceipt, mode, deadline,
-                    lambda key, timeout: route_question(key, message, payload.conversation, today, timeout),
+                    lambda key, timeout: route_question(key, message, public_history, today, timeout),
                 )
                 if routed and routed.name in {"spending", "budget", "subscriptions", "goals", "help"}:
                     response = LLMResponse(tool_calls=(routed,))
                 elif routed:
                     response = LLMResponse(text="Which shop and date range would you like me to check?")
-            elif not mode:
+            elif not mode and not skills_enabled:
                 response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
-            history = [{"role": turn.role, "content": redact(turn.content)} for turn in payload.conversation]
+            history = [{"role": turn.role, "content": redact(turn.content)} for turn in public_history]
             history.append({"role": "user", "content": redact(message)})
             response = provider.complete(history, set(TOOLS), timeout=remaining)
         reply = "" if hosted else response.text
@@ -292,7 +536,7 @@ def chat(
                             arguments[field] = date.fromisoformat(arguments[field])
                 reply = handler(data, today, arguments)
             tools_used.append(request.name)
-            if mode and reply and len(reply) <= 565:
+            if mode and not skills_enabled and reply and len(reply) <= 565:
                 snippets = []
                 if request.name == "help":
                     snippets = [match["answer"][:200] for match in answers[:3]]
@@ -328,5 +572,7 @@ def chat(
         if isinstance(error, ProviderBusy):
             raise ApiError(429, BUSY_MESSAGE) from None
         raise ApiError(503, "Assistant is unavailable right now. Please try again") from None
+    if reply == UNKNOWN_REPLY:
+        reply = fallback(classification)
     reply = reply.strip() or "Try asking about spending, budgets, subscriptions, or savings goals."
     return {"reply": reply if len(reply) <= 600 else reply[:599] + "…", "toolsUsed": tools_used}

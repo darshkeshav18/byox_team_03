@@ -31,8 +31,9 @@ def generic_task(response: LLMResponse) -> GenericTask | None:
 
 
 class FreeGeminiRouter:
-    def __init__(self, key: str):
+    def __init__(self, key: str, model: str = CHAT_MODEL):
         self._key = key
+        self._model = model
 
     def should_clarify(self, task: GenericTask, *, timeout: float) -> bool:
         if not isinstance(task, GenericTask):
@@ -46,12 +47,12 @@ class FreeGeminiRouter:
             "contents": [{"role": "user", "parts": [{"text": task.value}]}],
             "generationConfig": {
                 "maxOutputTokens": 128,
-                "thinkingConfig": {"thinkingLevel": "low"},
+                "thinkingConfig": {"thinkingLevel": "LOW"},
                 "responseMimeType": "application/json",
                 "responseJsonSchema": {"type": "string", "enum": choices},
             },
         }
-        result = gemini_post(self._key, f"{CHAT_MODEL}:generateContent", payload, timeout)
+        result = gemini_post(self._key, f"{self._model}:generateContent", payload, timeout)
         try:
             parts = result["candidates"][0]["content"]["parts"]
             decision = json.loads("".join(
@@ -72,5 +73,5 @@ def get_free_router(settings: Settings) -> FreeGeminiRouter | None:
         and settings.gemini_free_tier_confirmed
         and not settings.gemini_paid_service_confirmed
     ):
-        return FreeGeminiRouter(key)
+        return FreeGeminiRouter(key, settings.gemini_chat_model)
     return None

@@ -1,8 +1,61 @@
 # MoneyWise chatbot handoff
 
-- Branch: `codex/chatbot-stage-2`, with `origin/main` integrated through `aca866a`.
-- Last chatbot implementation commit: `653b9b8`. Run `git rev-parse HEAD` for the current tip.
-- Latest Alembic revision: `0005_merchant_preferences`, after `0004_chat_keyword_search`, `0003_chat_usage`, `0002_ledger_save`, and `0001_initial`. Stage 2 has no migration.
+- Branch: `chatbot-category-edit`, based on `origin/main` at `f0ed080`. Stage 2 is already merged.
+- Feature commit: `38abc1e`. Latest regression commit: `a8da7f6`. Run `git rev-parse HEAD` for the branch tip.
+- Latest Alembic revision: `0006_chat_category_edit`, after `0005_merchant_preferences`. Its upgrade and downgrade use disposable test databases.
+
+## Category edits through chat
+
+### Understanding follow-up in draft PR #5
+
+Restart the disposable demo on port 8776 after building the frontend:
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+.venv/wsl/bin/python -m backend.chat_demo --understanding-demo --port 8776
+```
+
+Use `moneywise_demo` and the password printed by the demo. This flag enables editing for the synthetic admin and seeds Swiggy and Netflix expenses without contacting Gemini. After consent, try these in order without confirming either reverse preview:
+
+1. “Move my ₹320 Example Cafe payment today from Wants to Needs” and confirm it.
+2. “can you change the 320 transactions thats a need to a want”
+3. “change the 320 example cafe payment today from need to a wan”
+4. To exercise a genuinely missing bucket, say “change the 320 example cafe payment today from need” and then “wants”.
+5. “get me todays ledger” and “show me todays spends”.
+
+For ambiguity, try “mark the swiggy one as savings” and choose “the second one”. For a topic switch, change the subject before typing yes. The archived reply cannot confirm an edit.
+
+Re-run the benchmark with `.venv/wsl/bin/python -m backend.evaluate_chat_understanding --baseline`. Held-out intent accuracy increased from 108/144 to 135/144, and slot accuracy from 43/100 to 100/100. The remaining held-out mistakes were a top-category clarification, a comparison interpreted as a spending total, and one greeting variant, counted across their variants. No held-out edit preview had a wrong labelled slot. These are synthetic results.
+
+The feature is off by default. Keep `CHAT_PUBLIC_ENABLED=false` for admin-only access and set `CHAT_EDIT_ENABLED=true` only in the environment being tested. For local answers use `LLM_PROVIDER=gemini_free` with no Gemini key. The edit itself always uses the local parser.
+
+After building the frontend as below, start the disposable demo in WSL.
+
+```bash
+cd /mnt/c/Samhita/MoneyWise
+CHAT_EDIT_ENABLED=true .venv/wsl/bin/python -m backend.chat_demo --port 8776
+```
+
+Open localhost on port 8776, sign in with the synthetic credentials printed by the demo, and consent in AI Assistant. Ask “Move my ₹320 Example Cafe payment today from Wants to Needs.” Check the merchant, date, amount, and the default subcategory in the preview. Select **Confirm change** or type **yes** while the preview is the last assistant message. Check the ledger and budget after confirmation. Ask again using the target bucket to test the no-op, or use the ₹180 expense to test Cancel.
+
+For a later owner-approved rollout, use a backup or restore point and the direct Neon URL. In WSL on the revision-containing checkout, read it into the environment without echoing it. Check that `current` is the intended database and at `0005_merchant_preferences` before running the upgrade.
+
+```bash
+(
+  set +x
+  set -e
+  read -r -s -p 'Direct Neon URL: ' DATABASE_URL_UNPOOLED
+  printf '\n'
+  export DATABASE_URL_UNPOOLED
+  .venv/wsl/bin/python -m alembic current
+  read -r -p 'If the intended direct database is at 0005_merchant_preferences, type upgrade: ' confirm
+  [ "$confirm" = upgrade ]
+  .venv/wsl/bin/python -m alembic upgrade 0006_chat_category_edit
+  .venv/wsl/bin/python -m alembic current
+)
+```
+
+Verification passed with 295 pytest tests, two skipped PostgreSQL-only tests, 44 Vitest tests, and a frontend build. The local Docker engine was unavailable. The feature stays off until the database and owner review are ready. Gemini model pins default to `gemini-3.5-flash-lite` and `gemini-embedding-2`. Startup accepts only these vetted IDs. REST thinking values are uppercase, and the transport classifies failures without logging the key or payload. No live Gemini call is required to review the category feature.
 
 ## Stage 2 review
 
@@ -164,3 +217,11 @@ For this Windows machine, the Python suite ran through Ubuntu WSL because Window
 | Where are my reports? | Open **Monthly Audit**, then choose **Export PDF** or **Export PPTX** for PowerPoint. |
 | Can I export to Excel? | Excel export isn't available. Open **Monthly Audit** for PDF and PowerPoint reports. |
 | What plans are available? | Plans and pricing aren't final yet. |
+
+# Flash-Lite skill routing
+
+Set `GEMINI_CHAT_MODEL=gemini-3.5-flash-lite`, `LLM_PROVIDER=gemini_free` and `CHAT_SKILLS_ENABLED=true` for the demo. Follow the Ubuntu evaluation and synthetic-only Vercel setup in [CHATBOT_SKILLS_DESIGN.md](CHATBOT_SKILLS_DESIGN.md). The existing `0006_chat_category_edit` head remains the migration prerequisite for category editing. The owner evaluation defaults to Flash-Lite and stops on provider failure or quota exhaustion.
+
+Local evaluation command in Ubuntu is `.venv/wsl/bin/python -m backend.evaluate_chat_understanding --baseline`. Held-out local intent results were 108/144 before the classifier improvement and 135/144 after. Held-out slot results were 43/100 and 100/100. Flash-Lite accuracy requires a live synthetic run. The previous branch commit was `78e1cac`. Use `git rev-parse --short HEAD` for the current tip. Verification passed with 321 backend tests, two PostgreSQL-only skips, 44 Vitest tests, and a frontend build. Test commands are `.venv/wsl/bin/python -m pytest backend/tests -q` with disposable database URLs, `npm --prefix frontend run test`, and `npm --prefix frontend run build`.
+
+The owner reported ten successful live Flash-Lite calls. The transaction-list expectation counted only the two current-month debits. The seeded all-history list contains five debits. The evaluation now expects all five, and the list falls back to its deterministic handler if the model misroutes an explicit recent-transaction request.

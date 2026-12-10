@@ -14,5 +14,5 @@ def get_provider(settings: Settings, demo_reply: Callable[[list[dict]], LLMRespo
         return FakeProvider(demo_reply=demo_reply)
     key = settings.gemini_api_key.get_secret_value().strip()
     if name == "gemini" and settings.gemini_paid_service_confirmed and key:
-        return GeminiProvider(key)
+        return GeminiProvider(key, settings.gemini_chat_model)
     return None

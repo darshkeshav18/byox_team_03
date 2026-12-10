@@ -36,6 +36,7 @@ import {
   fetchMetaConstants,
   fetchUserData,
   requestChat,
+  requestChatCategoryAction,
   requestChatIndexBatch,
   updateChatConsent,
   getStoredToken,
@@ -813,6 +814,38 @@ export default function App() {
     }
   };
 
+  const handleChatCategoryAction = async (item, operation) => {
+    if (!canChat || !chatConsent || chatSendingRef.current) return;
+    const pending = chatMessages.at(-1)?.edit;
+    if (!pending?.items.some((candidate) => candidate.actionId === item.actionId)) return;
+    chatSendingRef.current = true;
+    const epoch = chatEpochRef.current;
+    setChatTyping(true);
+    setChatFailure(null);
+    try {
+      const result = await requestChatCategoryAction(token, chatConsentReceipt, item, operation);
+      if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
+      setChatMessages((previous) => [...previous, {
+        role: 'assistant', content: result.reply, edit: result.edit, editReference: result.editReference, editLocal: true,
+      }]);
+      if (result.editApplied) await refreshFromBackend();
+    } catch (error) {
+      if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
+      if (error.status === 401) {
+        handleLogout();
+      } else if ([403, 404, 409].includes(error.status)) {
+        setChatMessages((previous) => [...previous, {
+          role: 'assistant', content: error.message, editLocal: true,
+        }]);
+      } else {
+        setChatFailure({ error: error.status === 429 ? error.message : 'Could not verify the change. Try the same action again.' });
+      }
+    } finally {
+      chatSendingRef.current = false;
+      if (chatEpochRef.current === epoch) setChatTyping(false);
+    }
+  };
+
   const handleSendChatMessage = async (trimmedText) => {
     if (chatSendingRef.current || (canChat && !chatConsent)) return;
     if (canChat && !/[\p{L}\p{N}]/u.test(trimmedText)) {
@@ -837,16 +870,27 @@ export default function App() {
     try {
       let reply;
       if (canChat) {
-        const conversation = chatMessages.slice(-6).map(({ role, content }) => ({
+        const last = chatMessages.at(-1);
+        const previousEdit = last?.edit?.kind === 'preview' ? last.edit.items[0].actionId : undefined;
+        const conversation = chatMessages.filter((message) => !message.editLocal).slice(-6).map(({ role, content }) => ({
           role, content: redactChatText(content).slice(0, 600),
         }));
-        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation, chatConsentReceipt);
-        reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed };
+        const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation,
+          chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
+        reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed,
+          edit: result.edit, editContext: result.editContext, editReference: result.editReference,
+          transactions: result.transactions, editLocal: result.editLocal, editApplied: result.editApplied };
       } else {
         reply = await sendChatMessage(trimmedText, baseHistory);
       }
       if (chatEpochRef.current !== epoch || (canChat && getStoredToken() !== token)) return;
-      setChatMessages((prev) => [...prev, reply]);
+      setChatMessages((prev) => [
+        ...prev.map((message, index) => index === prev.length - 1 && reply.editLocal
+          ? { ...message, editLocal: true }
+          : message),
+        reply,
+      ]);
+      if (reply.editApplied) await refreshFromBackend();
     } catch (error) {
       if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
       if (error.status === 401) {
@@ -1210,6 +1254,7 @@ export default function App() {
               messages={chatMessages}
               isTyping={chatTyping}
               onSendMessage={handleSendChatMessage}
+              onCategoryAction={handleChatCategoryAction}
               onSignInClick={handleGuestChatSignIn}
             />
           )}

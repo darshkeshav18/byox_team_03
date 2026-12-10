@@ -215,6 +215,13 @@ def _ledger_fields(expense: ExpenseSchema) -> dict:
     }
 
 
+def apply_versioned_ledger_fields(row: Transaction, version: int, fields: dict) -> None:
+    if row.row_version != version:
+        raise ApiError(409, LEDGER_REFRESH)
+    for name, value in fields.items():
+        setattr(row, name, value)
+
+
 def _apply_ledger_changes(db: Session, user_id: int, changes: LedgerChanges) -> None:
     refs = [*changes.edits, *changes.deletes]
     ids = {ref.ledgerId for ref in refs}
@@ -226,8 +233,7 @@ def _apply_ledger_changes(db: Session, user_id: int, changes: LedgerChanges) -> 
     if any(ref.ledgerId not in rows or rows[ref.ledgerId].row_version != ref.rowVersion for ref in refs):
         raise ApiError(409, LEDGER_REFRESH)
     for entry in changes.edits:
-        for name, value in _ledger_fields(entry.expense).items():
-            setattr(rows[entry.ledgerId], name, value)
+        apply_versioned_ledger_fields(rows[entry.ledgerId], entry.rowVersion, _ledger_fields(entry.expense))
     for entry in changes.deletes:
         db.delete(rows[entry.ledgerId])
     existing = {

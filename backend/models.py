@@ -288,3 +288,25 @@ class MerchantPreference(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+class ChatCategoryAction(Base):
+    """Short-lived offers and committed category-change audit records."""
+
+    __tablename__ = "chat_category_actions"
+    __table_args__ = (Index("ix_chat_category_actions_owner_status", "user_id", "status"),)
+
+    action_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    ledger_id: Mapped[str] = mapped_column(String(32))
+    row_version: Mapped[int] = mapped_column(Integer)
+    receipt_hash: Mapped[str] = mapped_column(String(64))
+    old_bucket: Mapped[str] = mapped_column(String(64))
+    old_category: Mapped[str] = mapped_column(String(128))
+    new_bucket: Mapped[str] = mapped_column(String(64))
+    new_category: Mapped[str] = mapped_column(String(128))
+    source: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
