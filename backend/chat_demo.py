@@ -13,19 +13,22 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     hosted = parser.add_mutually_exclusive_group()
     hosted.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
+    hosted.add_argument("--evaluate-sql", action="store_true", help="Run the live SQL smoke test on disposable synthetic data.")
     hosted.add_argument("--gemini-browser", action="store_true", help="Enable Gemini for the seeded synthetic browser account.")
     parser.add_argument("--understanding-demo", action="store_true",
                         help="Seed extra synthetic expenses and enable local category editing.")
+    parser.add_argument("--sql-start-at", type=int, default=1, help="Resume the SQL smoke test at a printed case number.")
     args = parser.parse_args()
-    if args.understanding_demo and (args.evaluate_gemini or args.gemini_browser):
+    evaluation = args.evaluate_gemini or args.evaluate_sql
+    if args.understanding_demo and (evaluation or args.gemini_browser):
         parser.error("The understanding demo runs locally without Gemini.")
-    enable_gemini = args.evaluate_gemini or args.gemini_browser
+    enable_gemini = evaluation or args.gemini_browser
     demo_key = os.environ.get("GEMINI_API_KEY", "") if enable_gemini else ""
     if enable_gemini and not demo_key:
         parser.error("Set GEMINI_API_KEY in the shell for the synthetic evaluation.")
     root = Path(__file__).resolve().parent.parent
     frontend = root / "frontend" / "dist"
-    if not args.evaluate_gemini and not (frontend / "index.html").is_file():
+    if not evaluation and not (frontend / "index.html").is_file():
         parser.exit(1, "Build the frontend first with npm --prefix frontend run build.\n")
 
     with TemporaryDirectory(prefix="moneywise-chat-demo-") as directory:
@@ -53,9 +56,10 @@ def main() -> None:
 
         if args.understanding_demo:
             os.environ["CHAT_EDIT_ENABLED"] = "true"
-        if args.evaluate_gemini:
+        if evaluation:
             os.environ.setdefault("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
             os.environ["CHAT_SKILLS_ENABLED"] = "true"
+            os.environ["CHAT_SQL_ENABLED"] = "true" if args.evaluate_sql else "false"
 
         from alembic import command
         from alembic.config import Config
@@ -126,11 +130,13 @@ def main() -> None:
             )
             session.add(account)
 
-        if args.evaluate_gemini:
-            from backend.chat_evaluation import evaluate
+        if evaluation:
+            from backend.chat_evaluation import SQL_CASES, evaluate
             from backend.main import app
 
-            if not evaluate(app):
+            if args.evaluate_sql and not 1 <= args.sql_start_at <= len(SQL_CASES):
+                parser.error("Choose an existing SQL smoke-test case number.")
+            if not (evaluate(app, SQL_CASES, start_at=args.sql_start_at) if args.evaluate_sql else evaluate(app)):
                 raise SystemExit(1)
             return
 

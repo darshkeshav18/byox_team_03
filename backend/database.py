@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     chat_public_enabled: bool = False
     chat_edit_enabled: bool = False
     chat_skills_enabled: bool = True
+    chat_sql_enabled: bool = False
+    chat_sql_disclosure_enabled: bool = False
+    gemini_sql_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] | None = None
     chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
     gemini_chat_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] = GEMINI_CHAT_MODEL_DEFAULT

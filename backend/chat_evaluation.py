@@ -21,8 +21,17 @@ CASES = (
     ("Show my last 10 transactions", "transactions", ("Showing 5 of 5",)),
 )
 
+SQL_CASES = (
+    ("Which shop had the largest purchase total today? Show the shop name and sum.", "sql", ("Showing 1 of 1",)),
+    ("Show a breakdown of the number of today's expenses by category.", "sql", ("Showing 1 of 1",)),
+    ("How many outgoing payments did I make today, across all buckets?", "sql", ("The result is 2.",)),
+    ("Aaj mere inflows kitne the? Count them.", "sql", ("The result is 0.",)),
+    ("Show my recurring payments", "subscriptions", ("₹318",)),
+    ("Am I on track this month?", "budget", ("Wants:",)),
+)
 
-def evaluate(app):
+
+def evaluate(app, cases=CASES, *, start_at=1):
     with TestClient(app) as client:
         login = client.post("/api/auth/login", json={"username": "moneywise_demo", "password": "DemoOnly-420!"})
         login.raise_for_status()
@@ -35,18 +44,18 @@ def evaluate(app):
         indexed = client.post("/api/chat/search/index", headers=headers, json={"consentReceipt": receipt})
         indexed.raise_for_status()
         passed = True
-        print("| Expected intent/tool | Result |\n| --- | --- |")
-        for question, tool, expected in CASES:
+        print("| Case | Expected intent/tool | Result |\n| --- | --- | --- |")
+        for index, (question, tool, expected) in enumerate(cases[start_at - 1:], start_at):
             response = client.post("/api/chat", headers=headers, json={"message": question, "consentReceipt": receipt})
             if response.status_code == 429:
-                print(f"| {tool or 'refusal'} | STOP: quota |")
+                print(f"| {index} | {tool or 'refusal'} | STOP: quota |")
                 passed = False
                 break
             response.raise_for_status()
             data = response.json()
             ok = data["toolsUsed"] == ([tool] if tool else []) and all(word in data["reply"] for word in expected)
             passed &= ok
-            print(f"| {tool or 'refusal'} | {'PASS' if ok else 'FAIL'} |")
+            print(f"| {index} | {tool or 'refusal'} | {'PASS' if ok else 'FAIL'} |")
             if not ok:
                 print(f"  Synthetic case {tool or 'refusal'} returned {data['toolsUsed']}: {data['reply']}")
             with SessionLocal() as db:
@@ -54,7 +63,7 @@ def evaluate(app):
                     ChatUsage.kind == FREE_GEMINI_KIND, ChatUsage.status == "failed",
                 ).limit(1))
             if failed is not None:
-                print("\nStopped on a provider failure (including possible provider quota exhaustion).")
+                print(f"\nStopped at case {index} on a provider failure (including possible provider quota exhaustion).")
                 passed = False
                 break
 

@@ -1,5 +1,6 @@
 """Authenticated MoneyWise assistant endpoint."""
 
+import logging
 import re
 from datetime import date, datetime
 from time import monotonic
@@ -9,7 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -34,15 +35,18 @@ from backend.services.chat.llm.base import LLMResponse
 from backend.services.chat.llm.factory import get_provider
 from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
+from backend.services.chat.llm.sql_route import Route as SqlRoute, choose_route
 from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
 from backend.services.chat.llm.text_gemini import (
     QUOTA_NOTE, outbound_text, route_question, route_skill, verified_reply, word_answer, wording_formats,
 )
 from backend.services.chat.skills import SKILLS
+from backend.services.chat.sql_sandbox import SqlRejected, execute_sql
 from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
 from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing
 
 router = APIRouter(prefix="/api", tags=["chat"])
+logger = logging.getLogger(__name__)
 
 
 class ChatTurn(BaseModel):
@@ -188,7 +192,7 @@ def _route_free_chat(
     return local_answer
 
 
-def _call_text(db, user_id, receipt, mode, deadline, operation):
+def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minute_limit=10, reserve_margin=0):
     settings = get_settings()
     db.expire_all()
     user = db.get(User, user_id)
@@ -200,6 +204,7 @@ def _call_text(db, user_id, receipt, mode, deadline, operation):
         call_id = reserve_slot(
             db, user_id, settings, kind=FREE_GEMINI_KIND, receipt=receipt,
             cost=(MAX_CHAT_COST + 2) // 3 if mode == "paid" else 0,
+            provider_minute_limit=provider_minute_limit, reserve_margin=reserve_margin,
         )
     except ApiError as error:
         return None, error.status_code == 429
@@ -226,6 +231,54 @@ def _call_text(db, user_id, receipt, mode, deadline, operation):
     call.status = "ok" if in_time else "failed"
     db.commit()
     return (result if in_time else None), False
+
+
+def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings, *, requires_skill):
+    started = monotonic()
+    owner = user.id
+    model = settings.gemini_sql_model or settings.gemini_chat_model
+    rpm = 5 if model == "gemini-4-hydrogen" else 10
+    rejection = None
+    for attempt in range(2):
+        decision, capped = _call_text(
+            db, owner, receipt, "synthetic", deadline,
+            lambda key, timeout: choose_route(key, message, history, today, timeout, model, rejection),
+            provider_minute_limit=rpm, reserve_margin=2 if attempt else 0,
+        )
+        if not isinstance(decision, SqlRoute):
+            logger.info("chat_sql route=%s validation=%s reason=%s latency_ms=%d attempts=%d",
+                        "skill_or_local", "fallback", rejection or ("quota" if capped else "no_sql"),
+                        int((monotonic() - started) * 1000), attempt + 1)
+            return decision, None
+        if requires_skill:
+            logger.info("chat_sql route=local validation=rejected reason=business_skill")
+            return None, None
+        db.expire_all()
+        current_user = db.get(User, owner)
+        consent = db.get(ChatConsent, owner)
+        if (current_user is None or not can_use_chat(current_user)
+                or chat_text_mode(current_user, get_settings()) != "synthetic"
+                or consent is None or consent.receipt != receipt):
+            raise ApiError(403, "Confirm your access and consent before using the AI Assistant")
+        try:
+            result = execute_sql(db, owner, decision.sql, today, deadline,
+                                 disclose=settings.chat_sql_disclosure_enabled)
+        except SqlRejected as error:
+            rejection = str(error)
+            if deadline - monotonic() >= 1:
+                continue
+            break
+        except SQLAlchemyError:
+            db.rollback()
+            rejection = "source_unavailable"
+            break
+        logger.info("chat_sql route=sql validation=accepted latency_ms=%d attempts=%d rows=%d",
+                    int((monotonic() - started) * 1000), attempt + 1,
+                    result.pop("_row_count"))
+        return None, result
+    logger.info("chat_sql route=local validation=rejected reason=%s latency_ms=%d", rejection,
+                int((monotonic() - started) * 1000))
+    return None, None
 
 
 def _execute_read_skill(proposal, db, user, receipt, message, today, local):
@@ -376,6 +429,7 @@ def chat(
     skills_enabled = settings.chat_skills_enabled and uses_free_routing(settings)
     mode = chat_text_mode(current_user, settings) if skills_enabled else ""
     proposal = None
+    sql_result = None
     skill_usage_id = None
     if skills_enabled:
         try:
@@ -393,10 +447,20 @@ def chat(
     if (mode and not fixed_policy_reply and classification.intent not in {"refusal", "edit_category"}
             and not (followup or refers_to_row) and not UNSUPPORTED_WRITE.match(normalized)
             and not CONFIRM.fullmatch(normalized) and not (ordinal and payload.editReference)):
-        proposal, _ = _call_text(
-            db, current_user.id, payload.consentReceipt, mode, deadline,
-            lambda key, timeout: route_skill(key, message, payload.conversation, timeout),
-        )
+        if settings.chat_sql_enabled and mode == "synthetic":
+            proposal, sql_result = _sql_or_skill(
+                db, current_user, payload.consentReceipt, message, payload.conversation, today, deadline, settings,
+                requires_skill=bool(preliminary.tool_calls and (
+                    preliminary.tool_calls[0].name in {"budget", "goals", "help"}
+                    or preliminary.tool_calls[0].name == "subscriptions" and
+                    preliminary.tool_calls[0].arguments.get("unused")
+                )),
+            )
+        else:
+            proposal, _ = _call_text(
+                db, current_user.id, payload.consentReceipt, mode, deadline,
+                lambda key, timeout: route_skill(key, message, payload.conversation, timeout),
+            )
     routed_edit = bool(proposal and proposal.skill == "edit_transaction_category"
                        and EDIT.search(normalized) and not UNSAFE.search(normalized))
     if looks_like_edit(normalized) or routed_edit or followup or refers_to_row or CONFIRM.fullmatch(normalized) or (ordinal and payload.editReference):
@@ -444,6 +508,12 @@ def chat(
         db.get(ChatUsage, skill_usage_id).status = "ok"
         db.commit()
         return {"reply": preliminary.text, "toolsUsed": []}
+    if sql_result is not None:
+        usage = db.get(ChatUsage, skill_usage_id)
+        usage.status = "ok"
+        usage.tools_used = "sql"
+        db.commit()
+        return sql_result
     explicit_list = classification.intent == "list_transactions" and bool(
         re.search(r"\blast\s+\d+\s+(?:transactions|expenses|payments)\b", normalized)
     )

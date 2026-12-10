@@ -872,14 +872,16 @@ export default function App() {
       if (canChat) {
         const last = chatMessages.at(-1);
         const previousEdit = last?.edit?.kind === 'preview' ? last.edit.items[0].actionId : undefined;
-        const conversation = chatMessages.filter((message) => !message.editLocal).slice(-6).map(({ role, content }) => ({
+        const conversation = chatMessages.filter((message) =>
+          !message.editLocal && !message.toolsUsed?.includes('sql')).slice(-6).map(({ role, content }) => ({
           role, content: redactChatText(content).slice(0, 600),
         }));
         const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation,
           chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
         reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed,
           edit: result.edit, editContext: result.editContext, editReference: result.editReference,
-          transactions: result.transactions, editLocal: result.editLocal, editApplied: result.editApplied };
+          transactions: result.transactions, sqlResult: result.sqlResult, sqlDisclosure: result.sqlDisclosure,
+          editLocal: result.editLocal, editApplied: result.editApplied };
       } else {
         reply = await sendChatMessage(trimmedText, baseHistory);
       }

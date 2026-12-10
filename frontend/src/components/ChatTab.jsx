@@ -9,7 +9,7 @@ import {
 } from '../lib/chatClient.js';
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
-const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger' };
+const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Ledger query' };
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
@@ -204,6 +204,24 @@ export default function ChatTab({
                           <li key={index}>{row.merchant} · {INR.format(row.amount)} · {row.date} · {row.bucket}</li>
                         ))}
                       </ul>
+                    )}
+                    {msg.sqlResult && (
+                      <div style={{ overflowX: 'auto' }}>
+                        <table aria-label="Query results">
+                          <thead><tr>{msg.sqlResult.columns.map((column, index) => (
+                            <th key={index} scope="col">{column}</th>
+                          ))}</tr></thead>
+                          <tbody>{msg.sqlResult.rows.map((row, index) => (
+                            <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                    )}
+                    {msg.sqlDisclosure && (
+                      <details><summary>How I got this</summary>
+                        <small>{msg.sqlDisclosure.views.join(', ')}</small>
+                        <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{msg.sqlDisclosure.query}</pre>
+                      </details>
                     )}
                     {!!msg.toolsUsed?.length && (
                       <div><small>Based on {msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}</small></div>

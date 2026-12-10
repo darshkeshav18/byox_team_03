@@ -18,6 +18,7 @@ def reserve_slot(
     db: Session, user_id: int, settings: Settings, *,
     cost: int = 0, kind: str = "chat", receipt: str | None = None,
     apply_global_chat_limit: bool = True,
+    provider_minute_limit: int = 10, reserve_margin: int = 0,
 ) -> int:
     # Release the read transaction from authentication before taking the write lock.
     db.rollback()
@@ -58,7 +59,10 @@ def reserve_slot(
             ChatUsage.kind == FREE_GEMINI_KIND, ChatUsage.created_at > now - timedelta(days=1),
         )
         minute_calls = count_calls.where(ChatUsage.created_at > now - timedelta(minutes=1))
-        rate_limited = db.scalar(count_calls) >= min(10, settings.chat_daily_global_limit) or db.scalar(minute_calls) >= 10
+        rate_limited = (
+            db.scalar(count_calls) >= min(10, settings.chat_daily_global_limit) - reserve_margin
+            or db.scalar(minute_calls) >= provider_minute_limit - reserve_margin
+        )
     spent = select(func.coalesce(func.sum(ChatUsage.cost_microusd), 0))
     daily_cap = settings.chat_daily_cost_microusd if kind in {"chat", FREE_GEMINI_KIND} else settings.embedding_daily_cost_microusd
     cost_limited = cost > 0 and (
