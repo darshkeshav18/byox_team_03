@@ -55,6 +55,7 @@ export default function BugReportModal({ isOpen, onClose, pagePath = '/', onShow
             <input
               id="bug-title"
               type="text"
+              className="input-field"
               minLength={3}
               maxLength={140}
               required
@@ -66,7 +67,7 @@ export default function BugReportModal({ isOpen, onClose, pagePath = '/', onShow
 
           <div className="input-group">
             <label htmlFor="bug-severity">Severity</label>
-            <select id="bug-severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+            <select id="bug-severity" className="input-field" value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="low">Low — Minor visual issue</option>
               <option value="medium">Medium — Feature works with friction</option>
               <option value="high">High — Blocks a core workflow</option>
@@ -77,6 +78,7 @@ export default function BugReportModal({ isOpen, onClose, pagePath = '/', onShow
             <label htmlFor="bug-description">What happened &amp; steps to reproduce</label>
             <textarea
               id="bug-description"
+              className="input-field"
               rows={4}
               minLength={5}
               maxLength={2000}

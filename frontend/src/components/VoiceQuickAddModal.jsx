@@ -210,6 +210,7 @@ export default function VoiceQuickAddModal({
             <input
               id="voice-transcript-input"
               type="text"
+              className="input-field"
               placeholder='e.g. "spent 250 on lunch"'
               value={transcript}
               onChange={(e) => handleTranscriptChange(e.target.value)}
@@ -257,6 +258,7 @@ export default function VoiceQuickAddModal({
                 <input
                   id="voice-amount"
                   type="number"
+                  className="input-field"
                   step="any"
                   min="1"
                   required
@@ -268,6 +270,7 @@ export default function VoiceQuickAddModal({
                 <label htmlFor="voice-bucket">Bucket</label>
                 <select
                   id="voice-bucket"
+                  className="input-field"
                   value={draft.bucket}
                   onChange={(e) => {
                     const b = e.target.value;
@@ -287,6 +290,7 @@ export default function VoiceQuickAddModal({
                 <label htmlFor="voice-category">Category</label>
                 <select
                   id="voice-category"
+                  className="input-field"
                   value={draft.category}
                   onChange={(e) => setDraft((p) => ({ ...p, category: e.target.value }))}
                 >
@@ -305,6 +309,7 @@ export default function VoiceQuickAddModal({
                 <input
                   id="voice-date"
                   type="date"
+                  className="input-field"
                   required
                   value={draft.date}
                   onChange={(e) => setDraft((p) => ({ ...p, date: e.target.value }))}
@@ -315,6 +320,7 @@ export default function VoiceQuickAddModal({
                 <input
                   id="voice-note"
                   type="text"
+                  className="input-field"
                   maxLength={120}
                   value={draft.note}
                   onChange={(e) => setDraft((p) => ({ ...p, note: e.target.value }))}
@@ -325,6 +331,7 @@ export default function VoiceQuickAddModal({
                   <label htmlFor="voice-account">Account</label>
                   <select
                     id="voice-account"
+                    className="input-field"
                     value={draft.accountId || ''}
                     onChange={(e) => setDraft((p) => ({ ...p, accountId: e.target.value }))}
                   >
