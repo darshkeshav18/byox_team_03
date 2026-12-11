@@ -118,7 +118,9 @@ def test_demo_trace_identifies_the_provider_and_masks_values(client_and_db, monk
         result = chat(client, owner, receipt, "Count my Needs entries").json()
         assert result["toolsUsed"] == ["sql"]
         trace = result["executionTrace"]
-        assert trace[0]["label"].startswith(provider.title())
-        assert "SELECT" in trace[1]["query"] and "Needs" not in trace[1]["query"]
+        provider_step = next(step for step in trace if step["label"].startswith(f"{provider.title()} ·"))
+        assert provider_step["detail"] == "Returned a usable proposal."
+        query = next(step["query"] for step in trace if "query" in step)
+        assert "SELECT" in query and "Needs" not in query
     finally:
         get_settings.cache_clear()

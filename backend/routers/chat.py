@@ -261,6 +261,10 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
     rejection = None
     hybrid = mode.startswith("hybrid_")
     attempts = provider_order(settings, mode) if hybrid else [("gemini", None, model, None)] * 2
+    if hybrid and trace is not None and not settings.groq_api_key.get_secret_value():
+        trace.append({"label": "Groq skipped", "detail": "No Groq API key is configured."})
+    if hybrid and trace is not None and not any(item[0] == "ollama" for item in attempts):
+        trace.append({"label": "Ollama skipped", "detail": "No eligible Ollama endpoint is configured."})
     for attempt, (provider, key, chosen_model, request) in enumerate(attempts):
         transport = {"request": request} if request is not None else {}
         entry = None
@@ -316,7 +320,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
     return None, None
 
 
-def _execute_read_skill(proposal, db, user, receipt, message, today, local):
+def _execute_read_skill(proposal, db, user, receipt, message, today, local, trace=None):
     skill = SKILLS[proposal.skill]
     tool = skill.allowed_tools[0]
     slots = proposal.slots
@@ -373,7 +377,7 @@ def _execute_read_skill(proposal, db, user, receipt, message, today, local):
             elif tool in {"goals", "subscriptions", "budget"}:
                 args.update({key: value for key, value in local_args.items() if value not in (None, "")})
         data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions", "accounts"})
-        reply = TOOLS[tool](data, today, args)
+        reply = TOOLS[tool](data, today, args, trace=trace) if tool == "budget" else TOOLS[tool](data, today, args)
     return {"reply": reply[:600], "toolsUsed": [tool]}
 
 
@@ -596,7 +600,7 @@ def _chat_impl(payload, current_user, db, trace):
     )
     if (proposal is not None and proposal.skill != "edit_transaction_category"
             and (not explicit_list or proposal.skill == "list_transactions" and not proposal.needs_clarification)):
-        result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary)
+        result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary, trace)
         if result is not None:
             if trace is not None:
                 trace.append({"label": "Used the selected skill", "detail": "MoneyWise calculated the answer from your data."})
@@ -685,7 +689,7 @@ def _chat_impl(payload, current_user, db, trace):
                     for field in ("start", "end"):
                         if field in arguments:
                             arguments[field] = date.fromisoformat(arguments[field])
-                reply = handler(data, today, arguments)
+                reply = handler(data, today, arguments, trace=trace) if request.name == "budget" else handler(data, today, arguments)
             tools_used.append(request.name)
             if mode and not skills_enabled and reply and len(reply) <= 565:
                 snippets = []

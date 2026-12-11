@@ -100,13 +100,19 @@ def spending_answer(data, today, args):
     return f"For {dates}, you spent {rupees(result['total'])} across {result['count']} matching transactions.{note}"
 
 
-def budget_answer(data, today, args):
+def budget_answer(data, today, args, *, trace=None):
     if data["profile"] is None:
         return "You haven't set up a budget. Open Settings → Modify Budget Parameters → Save Split Allocations."
     if args.get("remaining_first") and not args.get("bucket"):
         return BUCKET_QUESTION
     summary = compute_dashboard_summary(data["profile"], data["expenses"], today, accounts=data.get("accounts"))
     elapsed = today.day / monthrange(today.year, today.month)[1]
+    if trace is not None:
+        trace.append({"label": "Calculated the monthly budget", "detail": (
+            f"Effective income is {rupees(summary['baseIncome'])} base income plus "
+            f"{rupees(summary['monthlyCredits'])} eligible credits. "
+            "Budget spend excludes internal transfers and excluded accounts, and subtracts card refunds."
+        )})
     lines = []
     for bucket, values in summary["buckets"].items():
         if args.get("bucket") not in (None, bucket):
@@ -115,6 +121,13 @@ def budget_answer(data, today, args):
         usage = spent / limit if limit > 0 else None
         pace = "no percentage with a zero limit" if usage is None else f"{usage:.0%} used, " + ("ahead of pace" if usage > elapsed else "on track")
         status = f"{rupees(-left)} over" if left < 0 else f"{rupees(left)} left"
+        if trace is not None:
+            pace_detail = f"{rupees(spent)} ÷ {rupees(limit)} = {usage:.0%} used." if usage is not None else "No percentage applies to a zero limit."
+            trace.append({"label": f"{bucket} calculation", "detail": (
+                f"{values['splitPercent']}% of {rupees(summary['effectiveIncome'])} gives a {rupees(limit)} budget. "
+                f"{rupees(limit)} − {rupees(spent)} net spend = {rupees(left)} remaining. "
+                f"{pace_detail} {today.day} of {monthrange(today.year, today.month)[1]} days elapsed ({elapsed:.0%})."
+            )})
         if args.get("remaining_first"):
             return f"{rupees(left) if left >= 0 else rupees(-left)} {'left in' if left >= 0 else 'over'} your {bucket} budget this month ({pace})."
         lines.append(f"{bucket}: {rupees(spent)} spent of {rupees(limit)}, {status} ({pace}).")

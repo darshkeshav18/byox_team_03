@@ -79,7 +79,11 @@ def _request(provider, base, key, instruction, data, timeout, *, json_output, sc
         return content
     except httpx.TimeoutException:
         raise ProviderError("Provider timed out", category="timeout") from None
+    except httpx.ConnectError:
+        raise ProviderError("Provider endpoint is unreachable", category="unreachable") from None
     except httpx.HTTPStatusError as error:
+        if provider == "ollama" and error.response.status_code == 404:
+            raise ProviderError("Ollama model or endpoint was not found", category="model_unavailable") from None
         category = "auth" if error.response.status_code in (401, 403) else (
             "invalid_request" if error.response.status_code in (400, 404, 422) else "unavailable"
         )

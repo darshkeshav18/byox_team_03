@@ -72,7 +72,7 @@ def evaluate(app, cases=CASES, *, start_at=1, mode="synthetic"):
                 ).limit(1))
             if failed is not None:
                 reason = failed.rsplit(":", 1)[-1]
-                if reason not in {"invalid_request", "auth", "quota", "timeout", "unavailable"}:
+                if reason not in {"invalid_request", "auth", "quota", "timeout", "unavailable", "unreachable", "model_unavailable"}:
                     reason = "unavailable"
                 print(f"\nStopped at case {index}. {'Model' if hybrid else 'Gemini'} failure category: {reason}.")
                 passed = False
