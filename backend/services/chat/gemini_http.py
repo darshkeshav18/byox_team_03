@@ -5,7 +5,7 @@ from typing import Literal
 import httpx
 
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
-ErrorCategory = Literal["invalid_request", "auth", "quota", "timeout", "unavailable"]
+ErrorCategory = Literal["invalid_request", "auth", "quota", "timeout", "unavailable", "unreachable", "model_unavailable"]
 
 
 class ProviderError(Exception):

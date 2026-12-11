@@ -12,12 +12,15 @@ from backend.security import ApiError
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 BUSY_MESSAGE = "The assistant is busy. Please try again later."
 FREE_GEMINI_KIND = "free_gemini"
+HYBRID_PROVIDER_KIND = "chat_model"
+PROVIDER_KINDS = (FREE_GEMINI_KIND, HYBRID_PROVIDER_KIND)
 
 
 def reserve_slot(
     db: Session, user_id: int, settings: Settings, *,
     cost: int = 0, kind: str = "chat", receipt: str | None = None,
     apply_global_chat_limit: bool = True,
+    provider_minute_limit: int = 10, reserve_margin: int = 0,
 ) -> int:
     # Release the read transaction from authentication before taking the write lock.
     db.rollback()
@@ -35,7 +38,7 @@ def reserve_slot(
         if consent is None or consent.receipt != receipt:
             db.rollback()
             raise ApiError(403, "Confirm your consent before using the AI Assistant")
-    elif kind in {"embedding", FREE_GEMINI_KIND}:
+    elif kind in {"embedding", *PROVIDER_KINDS}:
         db.rollback()
         raise ApiError(403, "Consent is required for AI processing")
 
@@ -52,13 +55,16 @@ def reserve_slot(
         or db.scalar(today.where(user)) >= settings.chat_daily_user_limit
         or (apply_global_chat_limit and db.scalar(today) >= settings.chat_daily_global_limit)
     )
-    if kind == FREE_GEMINI_KIND:
+    if kind in PROVIDER_KINDS:
         # A rolling day stays within a daily provider quota across timezone resets.
         count_calls = select(func.count()).select_from(ChatUsage).where(
-            ChatUsage.kind == FREE_GEMINI_KIND, ChatUsage.created_at > now - timedelta(days=1),
+            ChatUsage.kind == kind, ChatUsage.created_at > now - timedelta(days=1),
         )
         minute_calls = count_calls.where(ChatUsage.created_at > now - timedelta(minutes=1))
-        rate_limited = db.scalar(count_calls) >= min(10, settings.chat_daily_global_limit) or db.scalar(minute_calls) >= 10
+        rate_limited = (
+            db.scalar(count_calls) >= min(10, settings.chat_daily_global_limit) - reserve_margin
+            or db.scalar(minute_calls) >= provider_minute_limit - reserve_margin
+        )
     spent = select(func.coalesce(func.sum(ChatUsage.cost_microusd), 0))
     daily_cap = settings.chat_daily_cost_microusd if kind in {"chat", FREE_GEMINI_KIND} else settings.embedding_daily_cost_microusd
     cost_limited = cost > 0 and (

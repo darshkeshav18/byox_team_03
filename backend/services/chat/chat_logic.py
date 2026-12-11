@@ -6,7 +6,9 @@ from collections import Counter
 from datetime import date, timedelta
 from math import ceil
 
-from backend.services.budget_503020 import compute_dashboard_summary
+from backend.services.budget_503020 import (
+    compute_dashboard_summary, compute_goal_progress, counts_as_spend, effective_income, signed_spend_effect,
+)
 from backend.services.chat.intents import BUCKET_QUESTION
 from backend.services.constants import CATEGORIES_MAPPING
 from backend.services.subscriptions import merge_subscriptions
@@ -37,14 +39,14 @@ def date_range(start, end):
 
 def spending(expenses, start, end, categories=()):
     period = [row for row in expenses if start.isoformat() <= row["date"] <= end.isoformat()]
-    debits = [row for row in period if row["type"] == "debit"]
-    matching = [row for row in debits if not categories or row["category"] in categories]
+    debits = [row for row in period if counts_as_spend(row)]
+    matching = [row for row in period if signed_spend_effect(row) and (not categories or row["category"] in categories)]
     by_category = Counter()
     for row in matching:
-        by_category[row["category"]] += row["amount"]
+        by_category[row["category"]] += signed_spend_effect(row)
     return {
-        "has_history": bool(period), "count": len(matching),
-        "total": round(sum(row["amount"] for row in matching), 2),
+        "has_history": bool(period), "count": sum(counts_as_spend(row) for row in matching),
+        "total": round(sum(signed_spend_effect(row) for row in matching), 2),
         "uncategorized": round(sum(row["amount"] for row in debits if row["category"] == "Uncategorized" or row["bucket"] == "Uncategorized"), 2),
         "ranking": by_category.most_common(),
     }
@@ -74,10 +76,19 @@ def spending_answer(data, today, args):
         delta = round(result["total"] - previous["total"], 2)
         change = f"{delta / previous['total']:+.0%}" if previous["total"] else "percentage unavailable because the earlier total was zero"
         return f"{dates}: {rupees(result['total'])}. {earlier}: {rupees(previous['total'])}. Change: {rupees(delta)} ({change})."
-    if args.get("top") and result["ranking"]:
+    if (args.get("top") or args.get("breakdown")) and result["ranking"]:
         ranking = Counter()
         for category, amount in result["ranking"]:
             ranking["Food" if category in FOOD else category] += amount
+        if args.get("breakdown"):
+            categories = ", ".join(
+                f"{safe_label(label)} {rupees(amount)}"
+                for label, amount in ranking.most_common(5)
+            )
+            remainder = sum(amount for _, amount in ranking.most_common()[5:])
+            if remainder:
+                categories += f", and {rupees(remainder)} across other categories"
+            return f"You spent {rupees(result['total'])} from {dates}. Your biggest categories were {categories}."
         label, amount = ranking.most_common(1)[0]
         return f"Your biggest spending category for {dates} was {safe_label(label)} at {rupees(amount)}."
     note = f" {rupees(result['uncategorized'])} was uncategorized, so category totals may be incomplete." if result["uncategorized"] else ""
@@ -89,13 +100,19 @@ def spending_answer(data, today, args):
     return f"For {dates}, you spent {rupees(result['total'])} across {result['count']} matching transactions.{note}"
 
 
-def budget_answer(data, today, args):
+def budget_answer(data, today, args, *, trace=None):
     if data["profile"] is None:
         return "You haven't set up a budget. Open Settings → Modify Budget Parameters → Save Split Allocations."
     if args.get("remaining_first") and not args.get("bucket"):
         return BUCKET_QUESTION
-    summary = compute_dashboard_summary(data["profile"], data["expenses"], today)
+    summary = compute_dashboard_summary(data["profile"], data["expenses"], today, accounts=data.get("accounts"))
     elapsed = today.day / monthrange(today.year, today.month)[1]
+    if trace is not None:
+        trace.append({"label": "Calculated the monthly budget", "detail": (
+            f"Effective income is {rupees(summary['baseIncome'])} base income plus "
+            f"{rupees(summary['monthlyCredits'])} eligible credits. "
+            "Budget spend excludes internal transfers and excluded accounts, and subtracts card refunds."
+        )})
     lines = []
     for bucket, values in summary["buckets"].items():
         if args.get("bucket") not in (None, bucket):
@@ -104,6 +121,13 @@ def budget_answer(data, today, args):
         usage = spent / limit if limit > 0 else None
         pace = "no percentage with a zero limit" if usage is None else f"{usage:.0%} used, " + ("ahead of pace" if usage > elapsed else "on track")
         status = f"{rupees(-left)} over" if left < 0 else f"{rupees(left)} left"
+        if trace is not None:
+            pace_detail = f"{rupees(spent)} ÷ {rupees(limit)} = {usage:.0%} used." if usage is not None else "No percentage applies to a zero limit."
+            trace.append({"label": f"{bucket} calculation", "detail": (
+                f"{values['splitPercent']}% of {rupees(summary['effectiveIncome'])} gives a {rupees(limit)} budget. "
+                f"{rupees(limit)} − {rupees(spent)} net spend = {rupees(left)} remaining. "
+                f"{pace_detail} {today.day} of {monthrange(today.year, today.month)[1]} days elapsed ({elapsed:.0%})."
+            )})
         if args.get("remaining_first"):
             return f"{rupees(left) if left >= 0 else rupees(-left)} {'left in' if left >= 0 else 'over'} your {bucket} budget this month ({pace})."
         lines.append(f"{bucket}: {rupees(spent)} spent of {rupees(limit)}, {status} ({pace}).")
@@ -133,7 +157,13 @@ def subscription_answer(data, today, args):
         ]
         charge = f", last charge {max(candidates)}" if candidates else ""
         lines.append(f"{safe_label(name)} {rupees(sub['cost'])}{charge}")
-    listing = "; ".join(lines[:4]) or "No subscriptions with recorded inactivity of 30 days or more"
+    if args.get("unused"):
+        if not lines:
+            return "No subscriptions with recorded inactivity of 30 days or more."
+        return "These subscriptions haven’t been used in at least 30 days. " + "; ".join(lines[:4]) + "."
+    listing = "; ".join(lines[:4])
+    if args.get("count"):
+        return f"You have {len(subscriptions)} tracked {'subscription' if len(subscriptions) == 1 else 'subscriptions'}, totaling {rupees(sum(sub['cost'] for sub in subscriptions))} a month. {listing}."
     return f"{today:%B %Y}: {rupees(sum(sub['cost'] for sub in subscriptions))} monthly. {listing}."
 
 
@@ -162,6 +192,17 @@ def goal_answer(data, today, args):
     recent = sum(row["amount"] for row in contributions if row["date"] >= first.isoformat())
     months = (today.year - first.year) * 12 + today.month - first.month + 1
     progress = f"{safe_label(goal['name'])}: {rupees(saved)} saved of {rupees(target)} ({saved / target:.0%})."
+    profile = data.get("profile")
+    if profile:
+        accounts = data.get("accounts")
+        income = effective_income(profile.get("income", 0), data["expenses"], today, accounts)
+        card = compute_goal_progress(goal, income, profile.get("budgetSplits", {}).get("savings", 20),
+                                     data["expenses"], today)
+        progress = (
+            f"Your {safe_label(goal['name'])} goal card shows {rupees(card['accumulated'])} of {rupees(target)} "
+            f"({card['percentComplete']}%), with {rupees(max(0, target - card['accumulated']))} left. "
+            f"You've recorded {rupees(saved)} in contributions; the card also includes planned allocations."
+        )
     if saved >= target:
         return progress + " You've reached your goal."
     if recent <= 0:
@@ -170,7 +211,7 @@ def goal_answer(data, today, args):
     eta = ceil((target - saved) / rate)
     if eta > (9999 - today.year) * 12 + (12 - today.month):
         return progress + " The estimated completion date is too far away to show."
-    return progress + f" At {rupees(rate)} per month over {date_range(first, today)}, about {eta} months ({month_offset(today, eta):%B %Y})."
+    return progress + f" Based on recorded contributions of {rupees(rate)} per month over {date_range(first, today)}, about {eta} months ({month_offset(today, eta):%B %Y})."
 
 
 def help_answer(data, today, args):

@@ -54,6 +54,7 @@ class EditQuery:
 def looks_like_edit(message: str) -> bool:
     if re.match(r"\s*how (?:do|can|should) i\b", message, re.I):
         return False
+    message = re.sub(r"\b(?:did|do|have) i make\b", "", message, flags=re.I)
     return bool(EDIT.search(message) and (
         re.search(r"\b(?:payments?|transactions?|expenses?|bucket|category|need|needs|want|wants|wan|wnats|saving|savings|save|essential|it|that|one|isko)\b", message, re.I)
         or re.search(r"(?:₹|\brs\b)", message, re.I)
@@ -175,6 +176,7 @@ def matching_expenses(db: Session, owner_id: int, query: EditQuery, category: st
     """Debits outside investment holdings; exact normalized merchant and exact paise."""
     stmt = select(Transaction).where(
         Transaction.user_id == owner_id, Transaction.txn_type == "debit", Transaction.is_investment.is_(False),
+        Transaction.kind == "expense", Transaction.bucket != "Transfer",
     )
     if query.start:
         stmt = stmt.where(Transaction.txn_date.between(query.start.isoformat(), query.end.isoformat()))
