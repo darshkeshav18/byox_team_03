@@ -163,5 +163,100 @@
       "quickpeek": { "skip": true, "amount": null, "direction": null },
       "parser": { "matched": false, "amount": null, "type": null, "reason": null, "availableBalance": null, "bank": null, "autoSkip": false }
     }
+  ],
+  "multi_account_cases": [
+    {
+      "id": "sbi_daily_spend_last4",
+      "source_type": "sms",
+      "sender_or_package": "SBIBNK",
+      "raw_text": "Dear UPI user A/C XXXX1234 debited by 450.00 on date 10Dec26 trf to Fresh Mart If not u? call-1800111109. Avl Bal Rs. 19,550.00",
+      "expected": {
+        "bank": "SBI",
+        "amount": 450.0,
+        "type": "debit",
+        "account_last4": "1234",
+        "available_balance": 19550.0,
+        "is_card": false,
+        "is_transfer_hint": false
+      }
+    },
+    {
+      "id": "axis_cc_bill_payment_debit",
+      "source_type": "sms",
+      "sender_or_package": "AXISBNK",
+      "raw_text": "Axis Bank: INR 6,200.00 debited from A/c no. XX5678 towards HDFC Credit Card ending 4422 bill payment on 10-12-26. Avl Bal INR 18,800.00",
+      "expected": {
+        "bank": "Axis",
+        "amount": 6200.0,
+        "type": "debit",
+        "account_last4": "5678",
+        "available_balance": 18800.0,
+        "is_card": false,
+        "is_transfer_hint": true,
+        "transfer_side": "cc_bill_payment"
+      }
+    },
+    {
+      "id": "hdfc_credit_card_purchase",
+      "source_type": "sms",
+      "sender_or_package": "HDFCBK",
+      "raw_text": "Rs. 1,850.00 spent on HDFC Bank Credit Card ending 4422 at Amazon on 10-12-26. Avl Lmt Rs. 98,150.00",
+      "expected": {
+        "bank": "HDFC",
+        "amount": 1850.0,
+        "type": "debit",
+        "account_last4": "4422",
+        "available_balance": null,
+        "card_limit": 98150.0,
+        "is_card": true,
+        "is_transfer_hint": false
+      }
+    },
+    {
+      "id": "hdfc_credit_card_payment_received",
+      "source_type": "sms",
+      "sender_or_package": "HDFCBK",
+      "raw_text": "Dear Cardholder, Payment of Rs. 6,200.00 received towards your HDFC Bank Credit Card ending 4422 on 10-12-26. Avl Lmt Rs. 1,04,350.00",
+      "expected": {
+        "bank": "HDFC",
+        "amount": 6200.0,
+        "type": "credit",
+        "account_last4": "4422",
+        "card_limit": 104350.0,
+        "is_card": true,
+        "is_transfer_hint": true,
+        "transfer_side": "cc_payment_credit"
+      }
+    },
+    {
+      "id": "hdfc_credit_card_refund",
+      "source_type": "sms",
+      "sender_or_package": "HDFCBK",
+      "raw_text": "Rs. 350.00 credited to HDFC Bank Credit Card ending 4422 from Amazon Refund on 10-12-26. Avl Lmt Rs. 98,500.00",
+      "expected": {
+        "bank": "HDFC",
+        "amount": 350.0,
+        "type": "credit",
+        "account_last4": "4422",
+        "is_card": true,
+        "is_refund": true,
+        "is_transfer_hint": false
+      }
+    },
+    {
+      "id": "axis_savings_spend_with_balance",
+      "source_type": "sms",
+      "sender_or_package": "AXISBK",
+      "raw_text": "INR 920.00 debited from Axis Bank A/c XX5678 on 10-12-26 at Swiggy. Avl Bal INR 17,880.00",
+      "expected": {
+        "bank": "Axis",
+        "amount": 920.0,
+        "type": "debit",
+        "account_last4": "5678",
+        "available_balance": 17880.0,
+        "is_card": false,
+        "is_transfer_hint": false
+      }
+    }
   ]
 }

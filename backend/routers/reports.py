@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.models import Transaction, User, UserProfile
+from backend.models import Account, Transaction, User, UserProfile
 from backend.routers.user_data import serialize_transaction
 from backend.security import create_download_token, get_current_user, get_report_user
 from backend.services.reports_pdf import generate_audit_pdf
@@ -27,6 +27,7 @@ class ReportTokenResponse(BaseModel):
 def _load_user_report_context(db: Session, user: User) -> tuple[dict, list[dict]]:
     profile_row = db.query(UserProfile).filter(UserProfile.user_id == user.id).first()
     txns = db.query(Transaction).filter(Transaction.user_id == user.id).all()
+    accts_by_id = {a.id: a for a in db.query(Account).filter(Account.user_id == user.id).all()}
 
     profile_dict = (
         {
@@ -41,7 +42,7 @@ def _load_user_report_context(db: Session, user: User) -> tuple[dict, list[dict]
         if profile_row is not None
         else {"profession": "Salaried", "income": 50000.0, "budgetSplits": {"needs": 50, "wants": 30, "savings": 20}}
     )
-    expense_dicts = [serialize_transaction(t).model_dump() for t in txns]
+    expense_dicts = [serialize_transaction(t, accts_by_id.get(t.account_id)).model_dump() for t in txns]
     return profile_dict, expense_dicts
 
 

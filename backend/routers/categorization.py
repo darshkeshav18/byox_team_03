@@ -87,6 +87,8 @@ def _chosen_bucket(txn: Transaction) -> tuple[bool, str | None]:
     Uncategorized, or sitting in the catch-all "Other Needs / Other Wants /
     Other Savings" that a popup tap or the Uncategorized resolver assigns.
     """
+    if txn.kind == "transfer" or txn.bucket == "Transfer":
+        return False, None
     if txn.txn_type != "debit" or txn.is_investment:
         return False, None
     if txn.bucket in CATEGORIES_MAPPING:

@@ -38,22 +38,118 @@ def _is_same_month(date_str: str | None, ref: date) -> bool:
     return parsed.year == ref.year and parsed.month == ref.month
 
 
-def get_current_month_expenses(expenses: list[dict[str, Any]], reference_date: date | None = None) -> list[dict[str, Any]]:
-    """Return current-month non-credit transactions."""
+def _is_transfer(txn: dict[str, Any]) -> bool:
+    return txn.get("kind") == "transfer" or txn.get("bucket") == "Transfer"
+
+
+def _account_included_in_budget(
+    txn: dict[str, Any],
+    accounts_by_id: dict[str, dict[str, Any]] | None = None,
+) -> bool:
+    if txn.get("accountIncludeInBudget") is False:
+        return False
+    acct_id = txn.get("accountId")
+    if accounts_by_id and acct_id and acct_id in accounts_by_id:
+        return bool(accounts_by_id[acct_id].get("includeInBudget", True))
+    return True
+
+
+def counts_as_spend(
+    txn: dict[str, Any],
+    accounts_by_id: dict[str, dict[str, Any]] | None = None,
+) -> bool:
+    """Canonical definition of whether a transaction counts as spending outflow.
+
+    View/chatbot-ready contract:
+    - Exclude transfers (`kind == 'transfer'` or `bucket == 'Transfer'`)
+    - Exclude rows belonging to accounts with `include_in_budget == False`
+    - Positive outflow requires `kind == 'expense'` (or legacy non-credit) with `type != 'credit'`
+    """
+    if _is_transfer(txn) or not _account_included_in_budget(txn, accounts_by_id):
+        return False
+    kind = txn.get("kind")
+    if kind is not None and kind != "expense":
+        return False
+    return txn.get("type", "debit") != "credit"
+
+
+def signed_spend_effect(
+    txn: dict[str, Any],
+    accounts_by_id: dict[str, dict[str, Any]] | None = None,
+) -> float:
+    """Return signed impact on spend (+amount for debit expenses, -amount for card refunds/reversals)."""
+    if _is_transfer(txn) or not _account_included_in_budget(txn, accounts_by_id):
+        return 0.0
+    kind = txn.get("kind")
+    amt = float(txn.get("amount") or 0.0)
+    if txn.get("type", "debit") == "credit":
+        # Only credit rows explicitly marked kind='expense' (e.g., card refund/reversal) reduce spend
+        return -amt if kind == "expense" else 0.0
+    if kind is not None and kind != "expense":
+        return 0.0
+    return amt
+
+
+def counts_as_income(
+    txn: dict[str, Any],
+    accounts_by_id: dict[str, dict[str, Any]] | None = None,
+) -> bool:
+    """True only for true income credits (excludes transfers and card refunds)."""
+    if _is_transfer(txn) or not _account_included_in_budget(txn, accounts_by_id):
+        return False
+    kind = txn.get("kind")
+    if kind == "expense":
+        return False
+    return txn.get("type") == "credit"
+
+
+def transaction_counts_as_spend_filter(account_model: Any, transaction_model: Any) -> Any:
+    """Return SQLAlchemy boolean expression matching canonical spend rows for chatbot & views."""
+    from sqlalchemy import and_, or_
+
+    return and_(
+        transaction_model.kind == "expense",
+        transaction_model.txn_type == "debit",
+        transaction_model.bucket != "Transfer",
+        or_(
+            transaction_model.account_id.is_(None),
+            account_model.include_in_budget.is_(True),
+        ),
+    )
+
+
+def _accounts_index(accounts: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]] | None:
+    if not accounts:
+        return None
+    return {str(a["id"]): a for a in accounts if a.get("id") is not None}
+
+
+def get_current_month_expenses(
+    expenses: list[dict[str, Any]],
+    reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return current-month positive-spend transactions (excludes transfers and excluded accounts)."""
     ref = _today_or_ref(reference_date)
+    accts_map = _accounts_index(accounts)
     return [
         exp for exp in expenses
-        if _is_same_month(exp.get("date"), ref) and exp.get("type", "debit") != "credit"
+        if _is_same_month(exp.get("date"), ref) and counts_as_spend(exp, accts_map)
     ]
 
 
-def get_monthly_credits(expenses: list[dict[str, Any]], reference_date: date | None = None) -> float:
-    """Return sum of current-month credit transactions."""
+def get_monthly_credits(
+    expenses: list[dict[str, Any]],
+    reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
+) -> float:
+    """Return sum of current-month true income credits (excludes transfers & card refunds)."""
     ref = _today_or_ref(reference_date)
+    accts_map = _accounts_index(accounts)
     return sum(
         float(exp.get("amount") or 0)
         for exp in expenses
-        if _is_same_month(exp.get("date"), ref) and exp.get("type") == "credit"
+        if _is_same_month(exp.get("date"), ref) and counts_as_income(exp, accts_map)
     )
 
 
@@ -61,9 +157,10 @@ def effective_income(
     base_income: float,
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> float:
     """Single canonical effective income definition: baseIncome + monthlyCredits."""
-    return float(base_income or 0) + get_monthly_credits(expenses, reference_date=reference_date)
+    return float(base_income or 0) + get_monthly_credits(expenses, reference_date=reference_date, accounts=accounts)
 
 
 def normalize_splits(
@@ -134,44 +231,88 @@ def normalize_splits(
 def compute_monthly_spent(
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
-    """Sum current-month non-credit expenses by bucket."""
+    """Sum current-month net spend by bucket (excludes transfers/excluded accounts; subtracts card refunds)."""
+    ref = _today_or_ref(reference_date)
+    accts_map = _accounts_index(accounts)
     spent: dict[str, float] = {"Needs": 0.0, "Wants": 0.0, "Savings": 0.0}
-    for exp in get_current_month_expenses(expenses, reference_date=reference_date):
+    for exp in expenses:
+        if not _is_same_month(exp.get("date"), ref):
+            continue
+        delta = signed_spend_effect(exp, accts_map)
+        if delta == 0.0:
+            continue
         bucket = exp.get("bucket")
         if bucket in spent:
-            spent[bucket] += float(exp.get("amount") or 0)
-    return spent
+            spent[bucket] += delta
+    return {k: max(0.0, v) for k, v in spent.items()}
 
 
 def compute_monthly_spent_by_category(
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
-    """Sum current-month non-credit expenses by subcategory."""
+    """Sum current-month net spend by subcategory (excludes transfers & excluded accounts; subtracts refunds)."""
+    ref = _today_or_ref(reference_date)
+    accts_map = _accounts_index(accounts)
     spent: dict[str, float] = {}
-    for exp in get_current_month_expenses(expenses, reference_date=reference_date):
+    for exp in expenses:
+        if not _is_same_month(exp.get("date"), ref):
+            continue
+        delta = signed_spend_effect(exp, accts_map)
+        if delta == 0.0:
+            continue
         cat = exp.get("category") or "Uncategorized"
-        spent[cat] = spent.get(cat, 0.0) + float(exp.get("amount") or 0)
-    return spent
+        spent[cat] = spent.get(cat, 0.0) + delta
+    return {k: round(v, 2) for k, v in spent.items() if v > 0}
+
+
+def compute_available_balance(
+    budget_remaining: float,
+    accounts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Return tracked deposit account sum when available, else budget_remaining."""
+    included = [
+        a for a in (accounts or [])
+        if a.get("active", True)
+        and a.get("includeInBalance", True)
+        and a.get("accountType") != "credit_card"
+        and a.get("balance") is not None
+    ]
+    if included:
+        tracked = round(sum(float(a["balance"]) for a in included), 2)
+        return {
+            "availableBalance": tracked,
+            "balanceSource": "accounts",
+            "trackedAccountCount": len(included),
+        }
+    return {
+        "availableBalance": round(budget_remaining, 2),
+        "balanceSource": "budget",
+        "trackedAccountCount": 0,
+    }
 
 
 def compute_dashboard_summary(
     profile: dict[str, Any],
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Compute dashboard totals, per-bucket progress, and daily allowances."""
+    """Compute dashboard totals, per-bucket progress, tracked vs budget balance, and daily allowances."""
     ref = _today_or_ref(reference_date)
     base_income = float(profile.get("income") or 0)
-    credits = get_monthly_credits(expenses, reference_date=ref)
+    credits = get_monthly_credits(expenses, reference_date=ref, accounts=accounts)
     income = base_income + credits
     splits = profile.get("budgetSplits") or {"needs": 50, "wants": 30, "savings": 20}
 
-    spent = compute_monthly_spent(expenses, reference_date=ref)
+    spent = compute_monthly_spent(expenses, reference_date=ref, accounts=accounts)
     total_spent = spent["Needs"] + spent["Wants"]
     total_saved = spent["Savings"]
     remaining = income - (total_spent + total_saved)
+    avail_info = compute_available_balance(remaining, accounts=accounts)
 
     days_in_month = calendar.monthrange(ref.year, ref.month)[1]
     remaining_days = max(1, days_in_month - ref.day + 1)
@@ -204,6 +345,9 @@ def compute_dashboard_summary(
         "totalSpent": round(total_spent, 2),
         "totalSaved": round(total_saved, 2),
         "remaining": round(remaining, 2),
+        "availableBalance": avail_info["availableBalance"],
+        "balanceSource": avail_info["balanceSource"],
+        "trackedAccountCount": avail_info["trackedAccountCount"],
         "savedPercent": js_round((total_saved / income) * 100.0) if income > 0 else 0,
         "spentPercent": js_round((total_spent / income) * 100.0) if income > 0 else 0,
         "buckets": buckets_out,
@@ -274,7 +418,7 @@ def compute_investment_summary(
     allocation_by_type: dict[str, float] = {t: 0.0 for t in INVESTMENT_ASSET_TYPES}
 
     for exp in expenses:
-        if exp.get("bucket") == "Savings" and exp.get("isInvestment"):
+        if exp.get("bucket") == "Savings" and exp.get("isInvestment") and counts_as_spend(exp):
             asset_type = str(exp.get("assetType") or "Others")
             if asset_type not in allocation_by_type:
                 asset_type = "Others"
@@ -324,12 +468,13 @@ def compute_monthly_audit(
     profile: dict[str, Any],
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute Monthly Wealth Audit compliance score, status, and bucket variance rows."""
     ref = _today_or_ref(reference_date)
-    income = effective_income(float(profile.get("income") or 0), expenses, reference_date=ref)
+    income = effective_income(float(profile.get("income") or 0), expenses, reference_date=ref, accounts=accounts)
     splits = profile.get("budgetSplits") or {"needs": 50, "wants": 30, "savings": 20}
-    spent = compute_monthly_spent(expenses, reference_date=ref)
+    spent = compute_monthly_spent(expenses, reference_date=ref, accounts=accounts)
 
     score = 100
     rows: list[dict[str, Any]] = []
@@ -404,6 +549,7 @@ def compute_mom_history(
     profile: dict[str, Any],
     expenses: list[dict[str, Any]],
     reference_date: date | None = None,
+    accounts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute 3-month stacked bucket history matching getMoMHistory()."""
     ref = _today_or_ref(reference_date)
@@ -420,23 +566,29 @@ def compute_mom_history(
     wants = [0.0, 0.0, 0.0]
     savings = [0.0, 0.0, 0.0]
 
+    accts_map = _accounts_index(accounts)
     for exp in expenses:
+        delta = signed_spend_effect(exp, accts_map)
+        if delta == 0.0:
+            continue
         parsed = _parse_date(exp.get("date"))
         if parsed is None:
             continue
-        amt = float(exp.get("amount") or 0)
         for idx, (y, m, _lbl) in enumerate(months):
             if parsed.year == y and parsed.month == m:
                 b = exp.get("bucket")
                 if b == "Needs":
-                    needs[idx] += amt
+                    needs[idx] += delta
                 elif b == "Wants":
-                    wants[idx] += amt
+                    wants[idx] += delta
                 elif b == "Savings":
-                    savings[idx] += amt
+                    savings[idx] += delta
 
+    needs = [max(0.0, v) for v in needs]
+    wants = [max(0.0, v) for v in wants]
+    savings = [max(0.0, v) for v in savings]
     if needs[0] == 0 and needs[1] == 0 and profile:
-        inc = effective_income(float(profile.get("income") or 0), expenses, reference_date=ref)
+        inc = effective_income(float(profile.get("income") or 0), expenses, reference_date=ref, accounts=accounts)
         needs[0] = float(js_round(inc * 0.45))
         wants[0] = float(js_round(inc * 0.32))
         savings[0] = float(js_round(inc * 0.23))
@@ -467,7 +619,7 @@ def evaluate_budget_alerts(
     alerts: list[dict[str, Any]] = []
     uncat_count = sum(
         1 for x in expenses
-        if x.get("bucket") == "Uncategorized" or x.get("category") == "Uncategorized"
+        if not _is_transfer(x) and (x.get("bucket") == "Uncategorized" or x.get("category") == "Uncategorized")
     )
     if uncat_count > 0:
         alerts.append({

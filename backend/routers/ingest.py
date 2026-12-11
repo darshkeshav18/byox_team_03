@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.models import CaptureAlias, Transaction, User, UserPreferences, UserProfile
+from backend.models import Account, CaptureAlias, Transaction, User, UserPreferences, UserProfile
 from backend.routers.transactions import _map_bucket_and_category
 from backend.routers.user_data import serialize_transaction
 from backend.schemas import IngestRequest
@@ -20,6 +20,7 @@ from backend.services.bank_parsers import parse_transaction_message, resolve_ban
 from backend.services.budget_503020 import effective_income, get_current_month_expenses, js_round
 from backend.services.categorizer import confident_category
 from backend.services.merchant_memory import remembered_category
+from backend.services.transfer_detector import detect_and_link_transfer_pair, resolve_or_create_account_for_ingest
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,11 @@ class IngestResponse(BaseModel):
     reason: str | None = None
     bank: str | None = None
     availableBalance: float | None = None
+    kind: Literal["expense", "income", "transfer"] | None = None
+    accountId: str | None = None
+    accountNickname: str | None = None
+    newAccountDetected: bool = False
+    transferPairId: str | None = None
     savings_warning: SavingsWarningPayload | None = None
 
 
@@ -111,6 +117,8 @@ def _apply_late_category(db: Session, txn: Transaction, requested_category: str 
     untouched_since_capture = txn.txn_type == "debit" and txn.row_version == 1
     if not still_uncategorized and not untouched_since_capture:
         return False
+    if txn.kind == "transfer" or txn.bucket == "Transfer":
+        return False
 
     bucket, sub_category, _ = _map_bucket_and_category(txn.txn_type, requested_category)
     if not still_uncategorized and bucket == txn.bucket:
@@ -131,7 +139,10 @@ def _build_response_from_txn(
     deduplicated_by: Literal["capture_id", "5s_window"] | None,
     action: Literal["needs_categorization", "auto_filed", "duplicate"],
     savings_warning: SavingsWarningPayload | None = None,
+    account: Account | None = None,
+    new_account_detected: bool = False,
 ) -> IngestResponse:
+    acct = account or txn.account
     return IngestResponse(
         status=status,
         id=txn.external_id,
@@ -144,6 +155,11 @@ def _build_response_from_txn(
         reason=txn.note or None,
         bank=txn.bank,
         availableBalance=txn.available_balance,
+        kind=txn.kind if txn.kind in ("expense", "income", "transfer") else "expense",
+        accountId=acct.external_id if acct is not None else None,
+        accountNickname=acct.nickname if acct is not None else None,
+        newAccountDetected=new_account_detected,
+        transferPairId=txn.transfer_pair_id,
         savings_warning=savings_warning,
     )
 
@@ -162,7 +178,8 @@ def _evaluate_savings_warning(db: Session, user: User, capture_dt: datetime) -> 
         return None
 
     txns = db.query(Transaction).filter(Transaction.user_id == user.id).all()
-    exp_dicts = [serialize_transaction(t).model_dump() for t in txns]
+    accts_by_id = {a.id: a for a in db.query(Account).filter(Account.user_id == user.id).all()}
+    exp_dicts = [serialize_transaction(t, accts_by_id.get(t.account_id)).model_dump() for t in txns]
     ref_date = capture_dt.date()
 
     eff_inc = effective_income(profile.income, exp_dicts, reference_date=ref_date)
@@ -244,9 +261,30 @@ def ingest_raw_capture(
     if parsed is None:
         return IngestResponse(status="ignored", action="ignored")
 
-    # Stage 2: Client capture-timestamp 5-second window dedupe (same user, amount, txn_type)
+    # Stage 2: Per-account 5-second window dedupe (same user, account, amount, txn_type)
     target_ts = int(payload.timestamp)
-    candidates = (
+    user_accts = (
+        db.query(Account)
+        .filter(Account.user_id == current_user.id, Account.active.is_(True))
+        .order_by(Account.id.asc())
+        .all()
+    )
+    matched_acct: Account | None = None
+    if parsed.account_last4:
+        matched_acct = next(
+            (a for a in user_accts if a.bank.lower() == parsed.bank.lower() and (a.masked_last4 or "") == parsed.account_last4),
+            None,
+        ) or next(
+            (a for a in user_accts if a.bank.lower() == parsed.bank.lower() and not a.masked_last4 and (a.account_type == "credit_card") == parsed.is_card),
+            None,
+        )
+    else:
+        matched_acct = next(
+            (a for a in user_accts if a.bank.lower() == parsed.bank.lower() and (a.account_type == "credit_card") == parsed.is_card),
+            None,
+        ) or next((a for a in user_accts if a.bank.lower() == parsed.bank.lower()), None)
+
+    candidates_q = (
         db.query(Transaction)
         .filter(
             Transaction.user_id == current_user.id,
@@ -254,8 +292,12 @@ def ingest_raw_capture(
             Transaction.txn_type == parsed.type,
             Transaction.timestamp_ms.is_not(None),
         )
-        .all()
     )
+    if matched_acct is not None:
+        candidates_q = candidates_q.filter(Transaction.account_id == matched_acct.id)
+    else:
+        candidates_q = candidates_q.filter(Transaction.bank == parsed.bank)
+    candidates = candidates_q.all()
     existing_5s = next(
         (row for row in candidates if abs(int(row.timestamp_ms) - target_ts) < 5000),
         None,
@@ -296,14 +338,39 @@ def ingest_raw_capture(
                 action="duplicate",
             )
 
-    # Determine bucket, category, and action for new transaction
-    if parsed.type == "credit" or parsed.auto_skip:
+    capture_dt = datetime.fromtimestamp(target_ts / 1000.0, tz=timezone.utc)
+    had_account_before = matched_acct is not None
+    account = resolve_or_create_account_for_ingest(
+        db,
+        user_id=current_user.id,
+        parsed=parsed,
+        capture_dt=capture_dt,
+    )
+    new_account_detected = (not had_account_before) and bool(account.needs_setup)
+
+    # Determine kind, bucket, category, and action for new transaction
+    txn_kind: Literal["expense", "income", "transfer"] = "expense"
+    if parsed.is_transfer_hint:
+        # Server-detected CC bill payment/credit overrides any popup tap
+        txn_kind = "transfer"
+        bucket = "Transfer"
+        category = "Credit Card Payment"
+        action: Literal["needs_categorization", "auto_filed"] = "auto_filed"
+    elif parsed.type == "credit" and account.account_type == "credit_card" and parsed.is_refund:
+        # Card refund or reversal reduces card spend rather than inflating income
+        txn_kind = "expense"
+        bucket = "Wants"
+        category = "Card Reversal" if "reversal" in payload.raw_text.lower() else "Card Refund"
+        action = "auto_filed"
+    elif parsed.type == "credit" or parsed.auto_skip:
+        txn_kind = "income"
         bucket = "Savings"
         category = "Other Income"
-        action: Literal["needs_categorization", "auto_filed"] = "auto_filed"
+        action = "auto_filed"
     elif payload.category and payload.category.strip() and payload.category.strip().lower() != "uncategorized":
         # The user tapped a bucket in the popup: keep it. A remembered choice or a confident rule
         # may pick the category inside it.
+        txn_kind = "expense"
         bucket, category, _ = _map_bucket_and_category("debit", payload.category)
         remembered = _remembered(db, current_user.id, parsed.reason)
         auto = _auto_category(parsed.reason, user_bucket=bucket, remembered=remembered)
@@ -312,6 +379,7 @@ def ingest_raw_capture(
         action = "auto_filed"
     else:
         # No tap: the user's remembered choice for this merchant first, then the confident rules.
+        txn_kind = "expense"
         auto = _auto_category(parsed.reason, remembered=_remembered(db, current_user.id, parsed.reason))
         if auto is not None:
             bucket, category = auto
@@ -321,15 +389,16 @@ def ingest_raw_capture(
             category = "Uncategorized"
             action = "needs_categorization"
 
-    capture_dt = datetime.fromtimestamp(target_ts / 1000.0, tz=timezone.utc)
     txn_date = capture_dt.strftime("%Y-%m-%d")
-    dedupe_key = f"{parsed.amount}-{parsed.type}-{target_ts // 5000}"
+    dedupe_key = f"{account.id}-{parsed.amount}-{parsed.type}-{target_ts // 5000}"
 
     new_txn = Transaction(
         external_id=secrets.token_hex(4),
         user_id=current_user.id,
+        account_id=account.id,
         amount=parsed.amount,
         txn_type=parsed.type,
+        kind=txn_kind,
         bucket=bucket,
         category=category,
         txn_date=txn_date,
@@ -346,6 +415,7 @@ def ingest_raw_capture(
     try:
         db.add(new_txn)
         db.flush()
+        detect_and_link_transfer_pair(db, txn=new_txn, account=account, parsed=parsed)
         db.add(
             CaptureAlias(
                 user_id=current_user.id,
@@ -371,7 +441,7 @@ def ingest_raw_capture(
         )
 
     savings_warning = None
-    if new_txn.txn_type == "debit":
+    if new_txn.txn_type == "debit" and new_txn.kind == "expense" and account.include_in_budget:
         savings_warning = _evaluate_savings_warning(db, current_user, capture_dt)
 
     return _build_response_from_txn(
@@ -380,4 +450,6 @@ def ingest_raw_capture(
         deduplicated_by=None,
         action=action,
         savings_warning=savings_warning,
+        account=account,
+        new_account_detected=new_account_detected,
     )

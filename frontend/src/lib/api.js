@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   USER: 'mw_user',
   PROFILE: 'mw_profile',
   EXPENSES: 'mw_expenses',
+  ACCOUNTS: 'mw_accounts',
   SUBSCRIPTIONS: 'mw_subscriptions',
   GOALS: 'mw_goals',
   PREFERENCES: 'mw_preferences',
@@ -131,4 +132,83 @@ export function buildAbsoluteReportUrl(kind, dlToken) {
 
 export function fetchAdminAnalytics(token) {
   return requestJson('/api/admin/analytics', { method: 'GET' }, token);
+}
+
+export function fetchAccounts(token) {
+  return requestJson('/api/accounts', { method: 'GET' }, token);
+}
+
+export function createAccount(token, payload) {
+  return requestJson(
+    '/api/accounts',
+    { method: 'POST', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function updateAccount(token, accountId, payload) {
+  return requestJson(
+    `/api/accounts/${encodeURIComponent(accountId)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function mergeAccountsApi(token, targetId, sourceAccountId) {
+  return requestJson(
+    `/api/accounts/${encodeURIComponent(targetId)}/merge`,
+    { method: 'POST', body: JSON.stringify({ sourceAccountId }) },
+    token,
+  );
+}
+
+export function deactivateAccountApi(token, accountId) {
+  return requestJson(
+    `/api/accounts/${encodeURIComponent(accountId)}/deactivate`,
+    { method: 'POST' },
+    token,
+  );
+}
+
+export function flipTransactionKindApi(token, ledgerId, payload) {
+  return requestJson(
+    `/api/transactions/${encodeURIComponent(ledgerId)}/kind`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export function confirmSuggestedTransferApi(token, suggestedPairId) {
+  return requestJson(
+    '/api/transactions/transfers/confirm',
+    { method: 'POST', body: JSON.stringify({ suggestedPairId }) },
+    token,
+  );
+}
+
+export function dismissSuggestedTransferApi(token, suggestedPairId) {
+  return requestJson(
+    '/api/transactions/transfers/dismiss',
+    { method: 'POST', body: JSON.stringify({ suggestedPairId }) },
+    token,
+  );
+}
+
+export function fetchHealthScore(token) {
+  return requestJson('/api/analytics/health-score', { method: 'GET' }, token);
+}
+
+export function submitBugReport(token, payload) {
+  return requestJson(
+    '/api/feedback/bugs',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token,
+  );
+}
+
+export function fetchBugReports(token) {
+  return requestJson('/api/feedback/bugs', { method: 'GET' }, token);
 }

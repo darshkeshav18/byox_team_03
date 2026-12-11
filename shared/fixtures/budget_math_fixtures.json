@@ -178,5 +178,175 @@
       "nextRenewalName": "Netflix",
       "nextRenewalDaysLeft": 2
     }
-  }
+  },
+  "multi_account_cases": [
+    {
+      "name": "sbi_plus_axis_cc_and_excluded_account",
+      "reference_date": "2026-12-10",
+      "profile": {
+        "profession": "Salaried",
+        "income": 50000,
+        "budgetSplits": { "needs": 50, "wants": 30, "savings": 20 }
+      },
+      "accounts": [
+        {
+          "id": "acct-sbi",
+          "bank": "SBI",
+          "accountType": "savings",
+          "maskedLast4": "1234",
+          "nickname": "SBI Daily",
+          "balance": 19550,
+          "includeInBudget": true,
+          "includeInBalance": true,
+          "active": true
+        },
+        {
+          "id": "acct-axis",
+          "bank": "Axis",
+          "accountType": "savings",
+          "maskedLast4": "5678",
+          "nickname": "Axis CC Pay",
+          "balance": 18800,
+          "includeInBudget": false,
+          "includeInBalance": false,
+          "active": true
+        },
+        {
+          "id": "acct-hdfc-card",
+          "bank": "HDFC",
+          "accountType": "credit_card",
+          "maskedLast4": "4422",
+          "nickname": "HDFC Card",
+          "balance": null,
+          "creditLimit": 98150,
+          "includeInBudget": true,
+          "includeInBalance": false,
+          "active": true
+        }
+      ],
+      "expenses": [
+        {
+          "id": "t-sbi",
+          "accountId": "acct-sbi",
+          "amount": 450,
+          "type": "debit",
+          "kind": "expense",
+          "bucket": "Needs",
+          "category": "Groceries",
+          "date": "2026-12-10",
+          "note": "Fresh Mart"
+        },
+        {
+          "id": "t-card-buy",
+          "accountId": "acct-hdfc-card",
+          "amount": 2000,
+          "type": "debit",
+          "kind": "expense",
+          "bucket": "Wants",
+          "category": "Shopping",
+          "date": "2026-12-08",
+          "note": "Amazon"
+        },
+        {
+          "id": "t-card-refund",
+          "accountId": "acct-hdfc-card",
+          "amount": 500,
+          "type": "credit",
+          "kind": "expense",
+          "bucket": "Wants",
+          "category": "Card Refund",
+          "date": "2026-12-09",
+          "note": "Amazon Refund"
+        },
+        {
+          "id": "t-axis-cc-pay",
+          "accountId": "acct-axis",
+          "amount": 6200,
+          "type": "debit",
+          "kind": "transfer",
+          "bucket": "Transfer",
+          "category": "Credit Card Payment",
+          "date": "2026-12-10",
+          "note": "CC Bill Pay"
+        },
+        {
+          "id": "t-card-pay-credit",
+          "accountId": "acct-hdfc-card",
+          "amount": 6200,
+          "type": "credit",
+          "kind": "transfer",
+          "bucket": "Transfer",
+          "category": "Credit Card Payment",
+          "date": "2026-12-10",
+          "note": "Payment Received"
+        },
+        {
+          "id": "t-axis-excluded",
+          "accountId": "acct-axis",
+          "amount": 920,
+          "type": "debit",
+          "kind": "expense",
+          "bucket": "Wants",
+          "category": "Dining Out",
+          "date": "2026-12-10",
+          "note": "Excluded Axis Txn"
+        }
+      ],
+      "expected": {
+        "effectiveIncome": 50000,
+        "needsSpent": 450,
+        "wantsSpent": 1500,
+        "savingsSpent": 0,
+        "totalSpent": 1950,
+        "remaining": 48050,
+        "availableBalance": 19550,
+        "balanceSource": "accounts"
+      }
+    },
+    {
+      "name": "untracked_balances_fallback",
+      "reference_date": "2026-12-10",
+      "profile": {
+        "profession": "Salaried",
+        "income": 40000,
+        "budgetSplits": { "needs": 50, "wants": 30, "savings": 20 }
+      },
+      "accounts": [
+        {
+          "id": "acct-primary",
+          "bank": "Primary",
+          "accountType": "savings",
+          "maskedLast4": null,
+          "nickname": "Primary",
+          "balance": null,
+          "includeInBudget": true,
+          "includeInBalance": true,
+          "active": true
+        }
+      ],
+      "expenses": [
+        {
+          "id": "u1",
+          "accountId": "acct-primary",
+          "amount": 3000,
+          "type": "debit",
+          "kind": "expense",
+          "bucket": "Needs",
+          "category": "Groceries",
+          "date": "2026-12-10",
+          "note": "Groceries"
+        }
+      ],
+      "expected": {
+        "effectiveIncome": 40000,
+        "needsSpent": 3000,
+        "wantsSpent": 0,
+        "savingsSpent": 0,
+        "totalSpent": 3000,
+        "remaining": 37000,
+        "availableBalance": 37000,
+        "balanceSource": "budget"
+      }
+    }
+  ]
 }

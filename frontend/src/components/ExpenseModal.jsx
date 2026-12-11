@@ -6,9 +6,11 @@ import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 
 const OTHER_CATS = new Set(['Other Needs', 'Other Wants', 'Other Savings']);
 
-export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClose, onSave }) {
+export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accounts = [], onClose, onSave }) {
   const todayStr = new Date().toISOString().split('T')[0];
   const [amount, setAmount] = useState('');
+  const [kind, setKind] = useState('expense');
+  const [accountId, setAccountId] = useState('');
   const [bucket, setBucket] = useState('Wants');
   const [category, setCategory] = useState(DEFAULT_CATEGORIES_MAPPING.Wants[0]);
   const [customCategory, setCustomCategory] = useState('');
@@ -42,11 +44,25 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
       const defaults = DEFAULT_CATEGORIES_MAPPING[b];
       const isDefault = defaults.includes(editingExpense.category);
       const otherOpt = defaults.find((o) => o.startsWith('Other')) || defaults[defaults.length - 1];
+      const detectedKind =
+        editingExpense.kind === 'transfer' || editingExpense.bucket === 'Transfer'
+          ? 'transfer'
+          : editingExpense.type === 'credit' && editingExpense.kind !== 'expense'
+            ? 'income'
+            : 'expense';
 
+      setKind(detectedKind);
+      setAccountId(editingExpense.accountId || '');
       setAmount(String(editingExpense.amount || ''));
       setBucket(b);
-      setCategory(isDefault ? editingExpense.category : otherOpt);
-      setCustomCategory(isDefault ? '' : editingExpense.category || '');
+      setCategory(
+        detectedKind === 'transfer'
+          ? editingExpense.category || 'Credit Card Payment'
+          : isDefault
+            ? editingExpense.category
+            : otherOpt,
+      );
+      setCustomCategory(detectedKind === 'transfer' || isDefault ? '' : editingExpense.category || '');
       setIsInvestment(b === 'Savings' ? Boolean(editingExpense.isInvestment) : true);
       setAssetType(
         editingExpense.assetType && assetTypes.includes(editingExpense.assetType)
@@ -57,6 +73,9 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
       setNote(editingExpense.note || '');
       setIsRecurring(Boolean(editingExpense.isRecurring));
     } else {
+      const defaultAcct = accounts.find((a) => a.active !== false);
+      setKind('expense');
+      setAccountId(defaultAcct ? defaultAcct.id : '');
       setAmount('');
       setBucket('Wants');
       setCategory(DEFAULT_CATEGORIES_MAPPING.Wants[0]);
@@ -67,7 +86,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
       setNote('');
       setIsRecurring(false);
     }
-  }, [isOpen, editingExpense, assetTypes, todayStr]);
+  }, [isOpen, editingExpense, assetTypes, accounts, todayStr]);
 
   if (!isOpen) return null;
 
@@ -87,32 +106,38 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
     const amt = parseFloat(amount);
     if (Number.isNaN(amt) || amt <= 0) return;
 
-    let finalCategory = category;
-    if (isOther && customCategory.trim()) {
+    const isTransfer = kind === 'transfer';
+    const isIncome = kind === 'income';
+    const finalBucket = isTransfer ? 'Transfer' : isIncome ? 'Savings' : bucket;
+    let finalCategory = isTransfer ? (category === 'Transfer' ? 'Transfer' : 'Credit Card Payment') : isIncome ? 'Other Income' : category;
+    if (!isTransfer && !isIncome && isOther && customCategory.trim()) {
       finalCategory = customCategory.trim();
     }
 
-    const finalIsInv = bucket === 'Savings' ? Boolean(isInvestment) : false;
+    const finalIsInv = finalBucket === 'Savings' && !isIncome ? Boolean(isInvestment) : false;
     const finalAssetType = finalIsInv ? assetType : '';
+    const finalType = isIncome ? 'credit' : editingExpense?.type === 'credit' && kind === 'expense' ? 'credit' : 'debit';
 
     const saved = onSave({
       id: editingExpense?.id || null,
       amount: amt,
-      bucket,
+      bucket: finalBucket,
       category: finalCategory,
       date,
       note,
-      type: editingExpense?.type === 'credit' ? 'credit' : 'debit',
+      type: finalType,
+      kind,
+      accountId: accountId || null,
       isRecurring,
       isInvestment: finalIsInv,
       assetType: finalAssetType,
     });
 
-    if (canRemember && remember) {
+    if (canRemember && remember && !isTransfer && !isIncome) {
       // Remember only after the transaction itself has been saved. The server checks that the category
       // is really on the row, so a failed or refused save remembers nothing.
       const token = getStoredToken();
-      const choice = { ledgerId: editingExpense.ledgerId, bucket, category: finalCategory };
+      const choice = { ledgerId: editingExpense.ledgerId, bucket: finalBucket, category: finalCategory };
       Promise.resolve(saved).then(() => rememberCategory(token, choice));
     }
   };
@@ -146,40 +171,99 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, onClo
             </div>
           </div>
 
+          {accounts.length > 0 && (
+            <div className="input-group">
+              <label htmlFor="expense-account">Account</label>
+              <select
+                id="expense-account"
+                className="input-field"
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+              >
+                <option value="">Primary / Default</option>
+                {accounts
+                  .filter((a) => a.active !== false)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nickname}
+                      {a.maskedLast4 ? ` (••${a.maskedLast4})` : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+
           <div className="input-group">
-            <label htmlFor="expense-bucket">Budget Bucket</label>
+            <label htmlFor="expense-kind">Transaction Kind</label>
             <select
-              id="expense-bucket"
+              id="expense-kind"
               className="input-field"
-              value={bucket}
-              onChange={(e) => handleBucketChange(e.target.value)}
-              required
+              value={kind}
+              onChange={(e) => {
+                const k = e.target.value;
+                setKind(k);
+                if (k === 'transfer') {
+                  setCategory('Credit Card Payment');
+                }
+              }}
             >
-              <option value="Needs">Needs (Essential Expenses)</option>
-              <option value="Wants">Wants (Lifestyle Expenses)</option>
-              <option value="Savings">Savings (Assets &amp; Future)</option>
+              <option value="expense">Expense (Counted in 50/30/20)</option>
+              <option value="transfer">Transfer / Credit Card Bill Payment (Excluded)</option>
+              <option value="income">Income Credit</option>
             </select>
           </div>
 
-          <div className="input-group">
-            <label htmlFor="expense-category">Subcategory</label>
-            <select
-              id="expense-category"
-              className="input-field"
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                if (!OTHER_CATS.has(e.target.value)) setCustomCategory('');
-              }}
-              required
-            >
-              {bucketOptions.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
+          {kind === 'transfer' ? (
+            <div className="input-group">
+              <label htmlFor="expense-transfer-cat">Transfer Category</label>
+              <select
+                id="expense-transfer-cat"
+                className="input-field"
+                value={category === 'Transfer' ? 'Transfer' : 'Credit Card Payment'}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="Credit Card Payment">Credit Card Payment</option>
+                <option value="Transfer">Own-Account Transfer</option>
+              </select>
+            </div>
+          ) : kind === 'expense' ? (
+            <>
+              <div className="input-group">
+                <label htmlFor="expense-bucket">Budget Bucket</label>
+                <select
+                  id="expense-bucket"
+                  className="input-field"
+                  value={bucket}
+                  onChange={(e) => handleBucketChange(e.target.value)}
+                  required
+                >
+                  <option value="Needs">Needs (Essential Expenses)</option>
+                  <option value="Wants">Wants (Lifestyle Expenses)</option>
+                  <option value="Savings">Savings (Assets &amp; Future)</option>
+                </select>
+              </div>
+
+              <div className="input-group">
+                <label htmlFor="expense-category">Subcategory</label>
+                <select
+                  id="expense-category"
+                  className="input-field"
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    if (!OTHER_CATS.has(e.target.value)) setCustomCategory('');
+                  }}
+                  required
+                >
+                  {bucketOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : null}
 
           {isOther && (
             <div className="input-group" id="custom-category-group">

@@ -322,11 +322,18 @@ def generate_audit_pdf(
             c.setFillColor(ALT_ROW_FILL)
             c.rect(50, y_pos(current_top + row_height), page_w - 100, row_height, stroke=0, fill=1)
 
+        is_transfer = exp.get("kind") == "transfer" or exp.get("bucket") == "Transfer"
         is_credit = exp.get("type") == "credit"
-        amt_sign = "+" if is_credit else "-"
-        amt_color = CREDIT_GREEN if is_credit else DEBIT_OFFWHITE
-        type_str = "CREDIT" if is_credit else "DEBIT"
-        type_color = CREDIT_GREEN if is_credit else DEBIT_ROSE
+        if is_transfer:
+            amt_sign = "~"
+            amt_color = TEXT_SECONDARY
+            type_str = "TRANSFER"
+            type_color = ACCENT_BLUE
+        else:
+            amt_sign = "+" if is_credit else "-"
+            amt_color = CREDIT_GREEN if is_credit else DEBIT_OFFWHITE
+            type_str = "CREDIT" if is_credit else "DEBIT"
+            type_color = CREDIT_GREEN if is_credit else DEBIT_ROSE
 
         c.setFillColor(TEXT_PRIMARY)
         c.setFont("Helvetica", 8)
