@@ -1,5 +1,34 @@
 # MoneyWise text-to-SQL demo
 
+## Ollama and Groq
+
+Set `LLM_PROVIDER=hybrid`, `CHAT_SQL_ENABLED=true`, and `CHAT_SKILLS_ENABLED=true`. In the local backend, Ollama runs first and Groq can take over when a key is configured. On Vercel, Groq runs first. Ollama is a hosted fallback only when `OLLAMA_BASE_URL` points to an approved HTTPS endpoint with a bearer-authenticated reverse proxy configured through `OLLAMA_API_TOKEN`. A Vercel function cannot reach the laptop's loopback endpoint. Either sequence falls back to the existing local classifier after eligible model attempts fail. The two transports share the SQL parser, owner snapshot and confirmation workflow. They make one attempt each under the shared ten-second deadline.
+
+Use `GROQ_MODEL=openai/gpt-oss-20b` and store `GROQ_API_KEY` as a **Sensitive** Vercel variable. Use an eligible free-tier account for the synthetic demo. The default local Ollama endpoint is `http://127.0.0.1:11434` and the default `OLLAMA_MODEL` is `qwen3:8b`. Set `OLLAMA_MODEL` to a downloaded model that meets the device's latency budget. Keep `CHAT_PUBLIC_ENABLED=false` and `CHAT_TEXT_ALLOWLIST=sammie_b` on Vercel after checking the account is synthetic. Hybrid mode requires a fresh consent receipt. Its consent separates loopback-only use from deployments that may send redacted text to Groq or remote Ollama.
+
+For a disposable browser demo with an Ollama model already serving on loopback:
+
+```bash
+OLLAMA_MODEL=qwen3:1.7b .venv/wsl/bin/python -m backend.chat_demo --hybrid-browser --port 8777
+```
+
+Open `http://127.0.0.1:8777/`. Sign in with the synthetic credentials printed by the demo and accept its consent. Try “Which merchant had the highest debit total today?”, “Aaj ke debits mila ke kitne hue?”, “Where can I export to Excel?”, and a category edit with preview. A SQL result has a **How I got this** disclosure.
+
+To compare the same nine synthetic cases live, run each provider separately. Keep the Groq key in the private shell. The evaluator prints case numbers, results, call totals, and fixed failure categories.
+
+```bash
+OLLAMA_MODEL=qwen3:1.7b .venv/wsl/bin/python -m backend.chat_demo --evaluate-hybrid ollama
+(
+  set +x
+  read -r -s -p 'Synthetic demo Groq key: ' GROQ_API_KEY
+  printf '\n'
+  export GROQ_API_KEY
+  .venv/wsl/bin/python -m backend.chat_demo --evaluate-hybrid groq
+)
+```
+
+Provider usage records use `kind=chat_model` and a fixed metadata marker such as `groq:completed` or `ollama:timeout`. A completed response can still fail schema or SQL validation. No user text, generated SQL or result rows appear in these markers.
+
 The existing skill and local paths remain available. Set `CHAT_SQL_ENABLED=true` to let the guarded router propose SQL for open-ended analytical questions. This feature uses synthetic, allowlisted accounts with free-tier text consent. Explicit edits, confirmations and known privacy or policy responses stay local. Known budget formulas, goal estimates, subscription inactivity and help continue to use skills.
 
 ## Request and trust boundary

@@ -89,7 +89,11 @@ export default function ChatTab({
         <div className="chat-guest-wrapper">
           <div className="card chat-guest-card">
             <h3>Enable the assistant on this device</h3>
-            <p>{chatTextMode
+            <p>{chatTextMode === 'hybrid_cloud'
+              ? 'This synthetic test account may send redacted questions and recent user messages to Groq or the configured Ollama service. MoneyWise keeps ledger rows on the server.'
+              : chatTextMode === 'hybrid_local'
+                ? 'MoneyWise sends redacted questions and recent user messages to Ollama on this computer. Ledger rows stay with MoneyWise.'
+                : chatTextMode
               ? (chatTextMode === 'synthetic'
                 ? 'This is a synthetic test account. Gemini may receive redacted questions, recent messages, and up to three short search excerpts. Google may use these test requests to improve its services.'
                 : 'Under the configured paid Gemini terms, Gemini may receive redacted questions, recent messages, and up to three short search excerpts.')

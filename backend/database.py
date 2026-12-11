@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     chat_sql_enabled: bool = False
     chat_sql_disclosure_enabled: bool = False
     gemini_sql_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] | None = None
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = "openai/gpt-oss-20b"
+    ollama_model: str = "qwen3:8b"
+    ollama_base_url: str = ""
+    ollama_api_token: SecretStr = SecretStr("")
     chat_text_allowlist: str = ""
     gemini_api_key: SecretStr = SecretStr("")
     gemini_chat_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] = GEMINI_CHAT_MODEL_DEFAULT

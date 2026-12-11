@@ -3,7 +3,7 @@
 import json
 from datetime import timedelta
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from typing import Literal
 
 from backend.services.chat.llm.text_gemini import _request, outbound_text
@@ -49,9 +49,17 @@ class Route(BaseModel):
     confidence: float = Field(ge=0, le=1)
     clarification_question: str | None = Field(max_length=180)
 
+    @field_validator("slots", mode="before")
+    @classmethod
+    def drop_unspecified_slots(cls, value):
+        if isinstance(value, dict):
+            known = SCHEMA_RESPONSE["properties"]["slots"]["properties"]
+            return {name: item for name, item in value.items() if item is not None or name not in known}
+        return value
 
-def choose_route(key, message, history, today, timeout, model, repair_reason=None):
-    raw = _request(
+
+def choose_route(key, message, history, today, timeout, model, repair_reason=None, *, request=_request):
+    raw = request(
         key,
         "Choose SQL for open-ended reports and aggregated ledger questions. Use PostgreSQL SELECT "
         "from one named view per SELECT, no joins or subqueries, and at most 20 rows. Use only "

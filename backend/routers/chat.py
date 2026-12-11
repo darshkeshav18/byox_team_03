@@ -35,6 +35,7 @@ from backend.services.chat.llm.base import LLMResponse
 from backend.services.chat.llm.factory import get_provider
 from backend.services.chat.llm.free_gemini import generic_task, get_free_router
 from backend.services.chat.llm.gemini import GeminiProvider, INPUT_RATE, MAX_CHAT_COST, OUTPUT_RATE
+from backend.services.chat.llm.hybrid import provider_order
 from backend.services.chat.llm.sql_route import Route as SqlRoute, choose_route
 from backend.services.chat.retrieval import lock_search_owner, merchant_spending, reconcile_batch, search_ledger
 from backend.services.chat.llm.text_gemini import (
@@ -42,8 +43,10 @@ from backend.services.chat.llm.text_gemini import (
 )
 from backend.services.chat.skills import SKILLS
 from backend.services.chat.sql_sandbox import SqlRejected, execute_sql
-from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, IST, reserve_slot
-from backend.services.chat_access import can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing
+from backend.services.chat.usage import BUSY_MESSAGE, FREE_GEMINI_KIND, HYBRID_PROVIDER_KIND, IST, reserve_slot
+from backend.services.chat_access import (
+    can_use_chat, chat_text_mode, consent_matches_mode, consent_prefix, uses_free_routing, uses_hybrid_routing,
+)
 
 router = APIRouter(prefix="/api", tags=["chat"])
 logger = logging.getLogger(__name__)
@@ -66,7 +69,7 @@ class ChatRequest(BaseModel):
 class ConsentRequest(BaseModel):
     adult: StrictBool
     accepted: StrictBool
-    textMode: Literal["", "synthetic", "paid"] = ""
+    textMode: Literal["", "synthetic", "paid", "hybrid_cloud", "hybrid_local"] = ""
 
 
 class SearchIndexRequest(BaseModel):
@@ -193,7 +196,7 @@ def _route_free_chat(
 
 
 def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minute_limit=10, reserve_margin=0,
-               provider_timeout=3.0):
+               provider_timeout=3.0, provider_key=None, provider_name="gemini"):
     settings = get_settings()
     db.expire_all()
     user = db.get(User, user_id)
@@ -203,7 +206,8 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
         return None, False
     try:
         call_id = reserve_slot(
-            db, user_id, settings, kind=FREE_GEMINI_KIND, receipt=receipt,
+            db, user_id, settings, kind=FREE_GEMINI_KIND if provider_name == "gemini" else HYBRID_PROVIDER_KIND,
+            receipt=receipt,
             cost=(MAX_CHAT_COST + 2) // 3 if mode == "paid" else 0,
             provider_minute_limit=provider_minute_limit, reserve_margin=reserve_margin,
         )
@@ -223,32 +227,43 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
         db.commit()
         return None, False
     try:
-        result = operation(settings.gemini_api_key.get_secret_value(), remaining)
+        result = operation(settings.gemini_api_key.get_secret_value() if provider_key is None else provider_key, remaining)
     except ProviderError as error:
         call.status = "failed"
-        call.tools_used = f"provider:{error.category}"
+        call.tools_used = f"provider:{error.category}" if provider_name == "gemini" else f"{provider_name}:{error.category}"
         db.commit()
         return None, isinstance(error, ProviderBusy)
     in_time = monotonic() < deadline
     call.status = "ok" if in_time else "failed"
-    if not in_time:
+    if provider_name != "gemini":
+        call.tools_used = f"{provider_name}:{'completed' if in_time else 'timeout'}"
+    if not in_time and provider_name == "gemini":
         call.tools_used = "provider:timeout"
     db.commit()
     return (result if in_time else None), False
 
 
-def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings, *, requires_skill):
+def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings, *, requires_skill, mode="synthetic"):
     started = monotonic()
     owner = user.id
     model = settings.gemini_sql_model or settings.gemini_chat_model
     rpm = 5 if model == "gemini-4-hydrogen" else 10
     rejection = None
-    for attempt in range(2):
+    hybrid = mode.startswith("hybrid_")
+    attempts = provider_order(settings, mode) if hybrid else [("gemini", None, model, None)] * 2
+    for attempt, (provider, key, chosen_model, request) in enumerate(attempts):
+        transport = {"request": request} if request is not None else {}
         decision, capped = _call_text(
-            db, owner, receipt, "synthetic", deadline,
-            lambda key, timeout: choose_route(key, message, history, today, timeout, model, rejection),
-            provider_minute_limit=rpm, reserve_margin=2 if attempt else 0, provider_timeout=5.0,
+            db, owner, receipt, mode, deadline,
+            lambda key, timeout: choose_route(key, message, history, today, timeout, chosen_model, rejection, **transport),
+            provider_minute_limit=10 if hybrid else rpm,
+            reserve_margin=2 if attempt and not hybrid else 0,
+            provider_timeout=(8.0 if len(attempts) == 1 else 4.0) if hybrid else 5.0,
+            provider_key=key, provider_name=provider,
         )
+        if decision is None and hybrid:
+            rejection = "quota" if capped else "no_decision"
+            continue
         if not isinstance(decision, SqlRoute):
             logger.info("chat_sql route=%s validation=%s reason=%s latency_ms=%d attempts=%d",
                         "skill_or_local", "fallback", rejection or ("quota" if capped else "no_sql"),
@@ -261,7 +276,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
         current_user = db.get(User, owner)
         consent = db.get(ChatConsent, owner)
         if (current_user is None or not can_use_chat(current_user)
-                or chat_text_mode(current_user, get_settings()) != "synthetic"
+                or chat_text_mode(current_user, get_settings()) != mode
                 or consent is None or consent.receipt != receipt):
             raise ApiError(403, "Confirm your access and consent before using the AI Assistant")
         try:
@@ -451,7 +466,7 @@ def chat(
     if (mode and not fixed_policy_reply and classification.intent not in {"refusal", "edit_category"}
             and not (followup or refers_to_row) and not UNSUPPORTED_WRITE.match(normalized)
             and not CONFIRM.fullmatch(normalized) and not (ordinal and payload.editReference)):
-        if settings.chat_sql_enabled and mode == "synthetic":
+        if settings.chat_sql_enabled and mode in {"synthetic", "hybrid_cloud", "hybrid_local"}:
             proposal, sql_result = _sql_or_skill(
                 db, current_user, payload.consentReceipt, message, payload.conversation, today, deadline, settings,
                 requires_skill=bool(preliminary.tool_calls and (
@@ -459,6 +474,7 @@ def chat(
                     or preliminary.tool_calls[0].name == "subscriptions" and
                     preliminary.tool_calls[0].arguments.get("unused")
                 )),
+                mode=mode,
             )
         else:
             proposal, _ = _call_text(
@@ -582,7 +598,7 @@ def chat(
                     response = LLMResponse(tool_calls=(routed,))
                 elif routed:
                     response = LLMResponse(text="Which shop and date range would you like me to check?")
-            elif not mode and not skills_enabled:
+            elif not mode and not skills_enabled and not uses_hybrid_routing(settings):
                 response = _route_free_chat(db, settings, user_id, payload.consentReceipt, local_answer, deadline)
         else:
             history = [{"role": turn.role, "content": redact(turn.content)} for turn in public_history]

@@ -15,17 +15,23 @@ def main() -> None:
     hosted.add_argument("--evaluate-gemini", action="store_true", help="Run a live evaluation on disposable synthetic data.")
     hosted.add_argument("--evaluate-sql", action="store_true", help="Run the live SQL smoke test on disposable synthetic data.")
     hosted.add_argument("--gemini-browser", action="store_true", help="Enable Gemini for the seeded synthetic browser account.")
+    hosted.add_argument("--hybrid-browser", action="store_true", help="Run the Ollama/Groq browser demo with synthetic data.")
+    hosted.add_argument("--evaluate-hybrid", choices=("ollama", "groq"), help="Run the same synthetic cases on one live provider.")
     parser.add_argument("--understanding-demo", action="store_true",
                         help="Seed extra synthetic expenses and enable local category editing.")
     parser.add_argument("--sql-start-at", type=int, default=1, help="Resume the SQL smoke test at a printed case number.")
     args = parser.parse_args()
-    evaluation = args.evaluate_gemini or args.evaluate_sql
-    if args.understanding_demo and (evaluation or args.gemini_browser):
+    hybrid = bool(args.hybrid_browser or args.evaluate_hybrid)
+    evaluation = args.evaluate_gemini or args.evaluate_sql or args.evaluate_hybrid
+    if args.understanding_demo and (evaluation or args.gemini_browser or hybrid):
         parser.error("The understanding demo runs locally without Gemini.")
-    enable_gemini = evaluation or args.gemini_browser
+    enable_gemini = args.evaluate_gemini or args.evaluate_sql or args.gemini_browser
     demo_key = os.environ.get("GEMINI_API_KEY", "") if enable_gemini else ""
     if enable_gemini and not demo_key:
         parser.error("Set GEMINI_API_KEY in the shell for the synthetic evaluation.")
+    groq_key = os.environ.get("GROQ_API_KEY", "") if hybrid and args.evaluate_hybrid != "ollama" else ""
+    if args.evaluate_hybrid == "groq" and not groq_key:
+        parser.error("Set GROQ_API_KEY in the shell for the synthetic evaluation.")
     root = Path(__file__).resolve().parent.parent
     frontend = root / "frontend" / "dist"
     if not evaluation and not (frontend / "index.html").is_file():
@@ -40,10 +46,10 @@ def main() -> None:
             "JWT_SECRET_KEY": token_urlsafe(48),
             "ADMIN_USERNAMES": "",
             "CORS_ORIGINS": "",
-            "LLM_PROVIDER": "gemini_free",
+            "LLM_PROVIDER": "hybrid" if hybrid else "gemini_free",
             "CHAT_PUBLIC_ENABLED": "false",
             "GEMINI_API_KEY": demo_key,
-            "CHAT_TEXT_ALLOWLIST": "moneywise_demo" if demo_key else "",
+            "CHAT_TEXT_ALLOWLIST": "moneywise_demo" if demo_key or hybrid else "",
             "CHAT_DAILY_GLOBAL_LIMIT": "10",
             "CHAT_MINUTE_USER_LIMIT": "30",
             "GEMINI_FREE_TIER_CONFIRMED": "true" if demo_key else "false",
@@ -60,6 +66,17 @@ def main() -> None:
             os.environ.setdefault("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
             os.environ["CHAT_SKILLS_ENABLED"] = "true"
             os.environ["CHAT_SQL_ENABLED"] = "true" if args.evaluate_sql else "false"
+        if hybrid:
+            os.environ.update({
+                "CHAT_SQL_ENABLED": "true", "CHAT_SKILLS_ENABLED": "true",
+                "CHAT_SQL_DISCLOSURE_ENABLED": "true", "CHAT_EDIT_ENABLED": "true",
+                "GROQ_API_KEY": groq_key,
+            })
+            if args.evaluate_hybrid == "groq":
+                os.environ["OLLAMA_BASE_URL"] = "disabled"
+            elif args.evaluate_hybrid == "ollama":
+                os.environ["OLLAMA_BASE_URL"] = "http://127.0.0.1:11434"
+                os.environ["OLLAMA_API_TOKEN"] = ""
 
         from alembic import command
         from alembic.config import Config
@@ -131,12 +148,15 @@ def main() -> None:
             session.add(account)
 
         if evaluation:
-            from backend.chat_evaluation import SQL_CASES, evaluate
+            from backend.chat_evaluation import HYBRID_CASES, SQL_CASES, evaluate
             from backend.main import app
 
             if args.evaluate_sql and not 1 <= args.sql_start_at <= len(SQL_CASES):
                 parser.error("Choose an existing SQL smoke-test case number.")
-            if not (evaluate(app, SQL_CASES, start_at=args.sql_start_at) if args.evaluate_sql else evaluate(app)):
+            mode = ("hybrid_cloud" if groq_key else "hybrid_local") if hybrid else "synthetic"
+            cases = HYBRID_CASES if hybrid else SQL_CASES
+            if not (evaluate(app, cases, start_at=args.sql_start_at, mode=mode)
+                    if args.evaluate_sql or hybrid else evaluate(app)):
                 raise SystemExit(1)
             return
 
