@@ -112,6 +112,13 @@ def test_hosted_ollama_requires_authenticated_https():
     assert not hybrid.provider_order(settings, "hybrid_cloud")
 
 
+def test_question_about_payments_made_is_read_only():
+    from backend.services.chat.category_matching import looks_like_edit
+
+    assert not looks_like_edit("how many outgoing payments did i make today")
+    assert looks_like_edit("make my latest payment wants")
+
+
 def test_enabling_cloud_requires_new_consent(ledger, monkeypatch):
     client, _, owner, _ = ledger
     configure(monkeypatch, hosted=False)

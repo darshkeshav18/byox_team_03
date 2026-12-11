@@ -65,6 +65,14 @@ def validate_sql(raw):
             raise SqlRejected("syntax_forbidden")
         if isinstance(node, exp.With) and node.args.get("recursive"):
             raise SqlRejected("recursive_cte")
+        if isinstance(node, exp.Select) and not node.args.get("group"):
+            projections = [item.unalias() for item in node.expressions]
+            has_aggregate = any(item.find(exp.AggFunc) for item in projections)
+            if has_aggregate and any(
+                not item.find(exp.AggFunc) and (isinstance(item, exp.Star) or item.find(exp.Column))
+                for item in projections
+            ):
+                raise SqlRejected("group_required")
         if isinstance(node, exp.Identifier) and not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,62}", node.name):
             raise SqlRejected("invalid_identifier")
         if isinstance(node, exp.Table):

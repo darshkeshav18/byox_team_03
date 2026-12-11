@@ -27,6 +27,7 @@ FORBIDDEN = [
     "SELECT * FROM my_transactions; SELECT * FROM users", "SELECT * FROM my_transactions -- test",
     "SELECT /* comment */ * FROM my_transactions", "SELECT \x00 * FROM my_transactions",
     "SELECT * FROM my_transactions CROSS JOIN my_goals", "SELECT * FROM my_transactions, my_goals",
+    "SELECT merchant_label, SUM(amount_inr) FROM my_transactions",
     "SELECT * FROM my_transactions WHERE amount_inr IN (SELECT id FROM users)",
     "WITH RECURSIVE x AS (SELECT * FROM x) SELECT * FROM x",
     "WITH my_transactions AS (SELECT * FROM my_goals) SELECT * FROM my_transactions",
