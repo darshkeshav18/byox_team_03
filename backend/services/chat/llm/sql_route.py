@@ -65,6 +65,8 @@ def choose_route(key, message, history, today, timeout, model, repair_reason=Non
         "from one named view per SELECT, no joins or subqueries, and at most 20 rows. Use only "
         "COUNT SUM AVG MIN MAX ROUND LOWER UPPER ABS COALESCE NULLIF. No comments or semicolons. "
         "Use direction='debit' for expenses, 'credit' for inflows. Dates are stored ISO dates, "
+        "For net spending use SUM(spend_inr), which subtracts card refunds and omits transfers "
+        "and excluded accounts. Filter account_label or account_type for a named account or card scope. "
         "month is YYYY-MM, and weeks start Monday. A recurring transaction is not a subscription. "
         "Merchant labels can be missing. Use skills for budget formulas, savings ETA, inactivity, help, "
         "refusals and greetings. Use edit for category change; SQL can never write. Ask for clarification "

@@ -9,7 +9,7 @@ import {
 } from '../lib/chatClient.js';
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
-const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Your ledger' };
+const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Your ledger', health_score: 'Financial Health Score', accounts: 'Accounts', transfers: 'Transfers' };
 const SQL_PROVIDER_LABELS = { ollama: 'Ollama', groq: 'Groq', gemini: 'Gemini' };
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -40,7 +40,7 @@ export function CategoryEditCard({ edit, active, busy, onAction }) {
 
 export default function ChatTab({
   isGuest, canChat, chatConsent, chatFreeRouting, chatTextMode, chatFailure, onChatConsent,
-  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction,
+  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction, onVoiceQuickAdd,
 }) {
   const [draft, setDraft] = useState('');
   const [adult, setAdult] = useState(false);
@@ -210,7 +210,21 @@ export default function ChatTab({
                         ))}
                       </ul>
                     )}
-                    {!!msg.toolsUsed?.length && (
+                    {msg.chatAction === 'voice_quick_add' && (
+                      <div><button type="button" className="btn btn-outline" onClick={onVoiceQuickAdd}>Open Voice Quick-Add</button></div>
+                    )}
+                    {msg.executionTrace?.length > 0 ? (
+                      <details className="chat-execution-trace">
+                        <summary>How this answer was produced</summary>
+                        {msg.executionTrace.map((step, index) => (
+                          <details key={index}>
+                            <summary>{step.label}</summary>
+                            <small>{step.detail}</small>
+                            {step.query && <pre>{step.query}</pre>}
+                          </details>
+                        ))}
+                      </details>
+                    ) : !!msg.toolsUsed?.length && (
                       <div><small>{msg.toolsUsed.includes('sql')
                         ? ['Based on your ledger', 'SQL verified by MoneyWise',
                           SQL_PROVIDER_LABELS[msg.sqlProvider] && `Query proposed by ${SQL_PROVIDER_LABELS[msg.sqlProvider]}`]

@@ -16,7 +16,8 @@ from backend.services.chat.chat_logic import rupees, safe_label
 
 SCHEMA = {
     "my_transactions": "amount_inr REAL, direction TEXT, bucket TEXT, category TEXT, merchant_label TEXT, "
-    "txn_date TEXT, txn_month TEXT, txn_week_start TEXT, txn_year INTEGER, is_recurring INTEGER",
+    "txn_date TEXT, txn_month TEXT, txn_week_start TEXT, txn_year INTEGER, is_recurring INTEGER, "
+    "account_label TEXT, account_type TEXT, spend_inr REAL",
     "my_subscriptions": "name TEXT, cost_inr REAL, billing_day INTEGER, last_used_date TEXT",
     "my_goals": "name TEXT, target_inr REAL, linked_split_percent INTEGER, created_date TEXT",
     "my_budget_profile": "base_income_inr REAL, needs_percent INTEGER, wants_percent INTEGER, savings_percent INTEGER",
@@ -111,10 +112,17 @@ def _transactions(db, owner, today):
             continue
         if day > today or row.txn_type not in {"credit", "debit"}:
             continue
+        account = row.account
+        if row.kind == "transfer" or row.bucket == "Transfer" or (
+            account is not None and (account.user_id != owner or not account.include_in_budget)
+        ):
+            continue
         label = merchant_label(row)
+        spend = (row.amount if row.txn_type == "debit" else -row.amount) if row.kind == "expense" else 0
         yield (row.amount, row.txn_type, safe_label(row.bucket), safe_label(row.category),
                safe_label(label) if label else None, day.isoformat(), day.isoformat()[:7],
-               (day - timedelta(days=day.weekday())).isoformat(), day.year, int(row.is_recurring))
+               (day - timedelta(days=day.weekday())).isoformat(), day.year, int(row.is_recurring),
+               safe_label(account.nickname) if account else None, account.account_type if account else None, spend)
 
 
 def _snapshot_rows(db, owner, view, today):
@@ -131,7 +139,7 @@ def _snapshot_rows(db, owner, view, today):
             yield row.income, row.needs_split, row.wants_split, row.savings_split
 
 
-def execute_sql(db, owner, raw, today, deadline):
+def execute_sql(db, owner, raw, today, deadline, *, trace=None):
     query, views = validate_sql(raw)
     sql = query.sql(dialect="sqlite")
     connection = sqlite3.connect(":memory:")
@@ -175,15 +183,19 @@ def execute_sql(db, owner, raw, today, deadline):
         # A wildcard expands to the curated snapshot's fields. Use their server-known names.
         fields = [_answer_field(exp.column(name)) for name in columns]
     merchant = any(column.name == "merchant_label" for column in query.find_all(exp.Column))
+    if trace is not None:
+        masked = query.copy().transform(lambda node: exp.Placeholder() if isinstance(node, exp.Literal) else node)
+        trace.append({"label": "Validated and ran the query", "detail": f"Read {len(rows)} result rows from your ledger.",
+                      "query": masked.sql(dialect="sqlite")})
     return {
         "reply": render_sql(fields, rows, total=total, merchant=merchant),
         "toolsUsed": ["sql"], "_row_count": len(rows),
     }
 
 
-MONEY_FIELDS = {"amount_inr", "cost_inr", "target_inr", "base_income_inr"}
+MONEY_FIELDS = {"amount_inr", "cost_inr", "target_inr", "base_income_inr", "spend_inr"}
 DATE_FIELDS = {"txn_date", "txn_month", "txn_week_start", "created_date", "last_used_date"}
-LABEL_FIELDS = {"merchant_label", "bucket", "category", "direction", "name"}
+LABEL_FIELDS = {"merchant_label", "bucket", "category", "direction", "name", "account_label", "account_type"}
 
 
 def _answer_field(expression):

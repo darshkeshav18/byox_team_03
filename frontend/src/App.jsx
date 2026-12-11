@@ -1037,6 +1037,7 @@ export default function App() {
       if (chatEpochRef.current !== epoch || getStoredToken() !== token) return;
       setChatMessages((previous) => [...previous, {
         role: 'assistant', content: result.reply, edit: result.edit, editReference: result.editReference, editLocal: true,
+        executionTrace: result.executionTrace,
       }]);
       if (result.editApplied) await refreshFromBackend();
     } catch (error) {
@@ -1089,6 +1090,7 @@ export default function App() {
         const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation,
           chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
         reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed, sqlProvider: result.sqlProvider,
+          executionTrace: result.executionTrace, chatAction: result.chatAction,
           edit: result.edit, editContext: result.editContext, editReference: result.editReference,
           transactions: result.transactions,
           editLocal: result.editLocal, editApplied: result.editApplied };
@@ -1549,6 +1551,7 @@ export default function App() {
               isTyping={chatTyping}
               onSendMessage={handleSendChatMessage}
               onCategoryAction={handleChatCategoryAction}
+              onVoiceQuickAdd={() => setVoiceModalOpen(true)}
               onSignInClick={handleGuestChatSignIn}
             />
           )}

@@ -107,7 +107,7 @@ def main() -> None:
         import uvicorn
 
         from backend.database import SessionLocal
-        from backend.models import SavingsGoal, Subscription, Transaction, User, UserPreferences, UserProfile
+        from backend.models import Account, SavingsGoal, Subscription, Transaction, User, UserPreferences, UserProfile
         from backend.security import hash_password
         from backend.services.chat.chat_logic import month_offset
         from backend.services.chat.usage import IST
@@ -138,6 +138,21 @@ def main() -> None:
             ]
             if args.hybrid_browser:
                 account.transactions.extend(Transaction(**item) for item in _browser_expenses(today))
+                primary = Account(external_id="demo-main-bank", bank="Demo Bank", nickname="Main Bank",
+                                  account_type="savings", balance=24000)
+                card = Account(external_id="demo-credit-card", bank="Demo Bank", nickname="Everyday Card",
+                               account_type="credit_card", balance=18950, credit_limit=20000)
+                account.accounts.extend((primary, card))
+                for entry in account.transactions[:3]:
+                    entry.account = card
+                account.transactions.extend([
+                    Transaction(external_id="demo-transfer-out", amount=1050, txn_type="debit", kind="transfer",
+                                bucket="Transfer", category="Credit Card Payment", txn_date=today.isoformat(),
+                                note="Credit card payment", source_type="web", account=primary),
+                    Transaction(external_id="demo-transfer-in", amount=1050, txn_type="credit", kind="transfer",
+                                bucket="Transfer", category="Credit Card Payment", txn_date=today.isoformat(),
+                                note="Credit card payment", source_type="web", account=card),
+                ])
             if args.understanding_demo:
                 yesterday = (today - timedelta(days=1)).isoformat()
                 account.transactions.extend(

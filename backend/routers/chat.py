@@ -25,6 +25,7 @@ from backend.services.chat.category_matching import (
     CONFIRM, DATE, EDIT, UNSAFE, UNSUPPORTED_WRITE, EditQuery, date_range_for, looks_like_edit, parse_edit,
 )
 from backend.services.chat.classification import classify, fallback
+from backend.services.chat.app_features import feature_answer, feature_intent
 from backend.services.chat.ledger_listing import list_transactions
 from backend.services.chat.normalization import bucket, normalize
 from backend.services.chat.chat_logic import TOOLS, redact
@@ -196,7 +197,7 @@ def _route_free_chat(
 
 
 def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minute_limit=10, reserve_margin=0,
-               provider_timeout=3.0, provider_key=None, provider_name="gemini"):
+               provider_timeout=3.0, provider_key=None, provider_name="gemini", attempt_trace=None):
     settings = get_settings()
     db.expire_all()
     user = db.get(User, user_id)
@@ -212,6 +213,8 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
             provider_minute_limit=provider_minute_limit, reserve_margin=reserve_margin,
         )
     except ApiError as error:
+        if attempt_trace is not None:
+            attempt_trace["detail"] = "Skipped due to the usage or consent check."
         return None, error.status_code == 429
     except OperationalError:
         db.rollback()
@@ -229,6 +232,8 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
     try:
         result = operation(settings.gemini_api_key.get_secret_value() if provider_key is None else provider_key, remaining)
     except ProviderError as error:
+        if attempt_trace is not None:
+            attempt_trace["detail"] = f"The provider call failed ({error.category})."
         call.status = "failed"
         call.tools_used = f"provider:{error.category}" if provider_name == "gemini" else f"{provider_name}:{error.category}"
         db.commit()
@@ -240,10 +245,15 @@ def _call_text(db, user_id, receipt, mode, deadline, operation, *, provider_minu
     if not in_time and provider_name == "gemini":
         call.tools_used = "provider:timeout"
     db.commit()
+    if attempt_trace is not None:
+        attempt_trace["detail"] = (
+            "Returned a usable proposal." if in_time and result is not None
+            else "Returned no usable proposal." if in_time else "The request deadline expired."
+        )
     return (result if in_time else None), False
 
 
-def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings, *, requires_skill, mode="synthetic"):
+def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings, *, requires_skill, mode="synthetic", trace=None):
     started = monotonic()
     owner = user.id
     model = settings.gemini_sql_model or settings.gemini_chat_model
@@ -253,6 +263,10 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
     attempts = provider_order(settings, mode) if hybrid else [("gemini", None, model, None)] * 2
     for attempt, (provider, key, chosen_model, request) in enumerate(attempts):
         transport = {"request": request} if request is not None else {}
+        entry = None
+        if trace is not None:
+            entry = {"label": f"{provider.title()} · {chosen_model}", "detail": "Skipped before the provider call."}
+            trace.append(entry)
         decision, capped = _call_text(
             db, owner, receipt, mode, deadline,
             lambda key, timeout: choose_route(key, message, history, today, timeout, chosen_model, rejection, **transport),
@@ -260,6 +274,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
             reserve_margin=2 if attempt and not hybrid else 0,
             provider_timeout=(8.0 if len(attempts) == 1 else 4.0) if hybrid else 5.0,
             provider_key=key, provider_name=provider,
+            attempt_trace=entry,
         )
         if decision is None and hybrid:
             rejection = "quota" if capped else "no_decision"
@@ -280,9 +295,11 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
                 or consent is None or consent.receipt != receipt):
             raise ApiError(403, "Confirm your access and consent before using the AI Assistant")
         try:
-            result = execute_sql(db, owner, decision.sql, today, deadline)
+            result = execute_sql(db, owner, decision.sql, today, deadline, trace=trace)
         except SqlRejected as error:
             rejection = str(error)
+            if trace is not None:
+                trace.append({"label": "Rejected the proposed query", "detail": rejection})
             if deadline - monotonic() >= 1:
                 continue
             break
@@ -355,7 +372,7 @@ def _execute_read_skill(proposal, db, user, receipt, message, today, local):
                 args = {**args, **local_args}
             elif tool in {"goals", "subscriptions", "budget"}:
                 args.update({key: value for key, value in local_args.items() if value not in (None, "")})
-        data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions"})
+        data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions", "accounts"})
         reply = TOOLS[tool](data, today, args)
     return {"reply": reply[:600], "toolsUsed": [tool]}
 
@@ -410,9 +427,16 @@ def update_chat_category(
     if not get_settings().chat_edit_enabled:
         raise ApiError(403, "Category editing is unavailable.")
     owner_id = user.id
-    return _category_operation(db, owner_id, payload.consentReceipt, lambda: resolve_action(
+    result = _category_operation(db, owner_id, payload.consentReceipt, lambda: resolve_action(
         db, owner_id, payload.consentReceipt, ledger_id, payload.actionId, payload.operation,
     ))
+    if user.is_admin and user.username == "moneywise_demo":
+        result["executionTrace"] = [{
+            "label": "MoneyWise checked the requested action",
+            "detail": "Confirmed and recorded the category change." if result.get("editApplied")
+            else "Handled the preview or cancellation locally.",
+        }]
+    return result
 
 
 @router.post("/chat")
@@ -421,6 +445,18 @@ def chat(
     current_user: User = Depends(require_chat_access),
     db: Session = Depends(get_db),
 ):
+    trace = [] if current_user.is_admin and current_user.username == "moneywise_demo" else None
+    result = _chat_impl(payload, current_user, db, trace)
+    if trace is not None:
+        used = result.get("toolsUsed") or ()
+        route = "SQL" if "sql" in used else ", ".join(used) or "confirmation, clarification or policy"
+        trace.append({"label": "MoneyWise prepared the reply",
+                      "detail": f"Answer route: {route}." if trace else f"Local answer route: {route}."})
+        result["executionTrace"] = trace
+    return result
+
+
+def _chat_impl(payload, current_user, db, trace):
     deadline = monotonic() + 10
     settings = get_settings()
     consent = db.get(ChatConsent, current_user.id)
@@ -462,6 +498,27 @@ def chat(
     fixed_policy_reply = bool(preliminary and preliminary.text.startswith((
         "I can only", "I can report past", "I can't give", "That sounds hard.", "You can check Available Balance",
     )))
+    app_intent = feature_intent(normalized) if classification.intent != "refusal" else None
+    if fixed_policy_reply and app_intent != "available_balance":
+        app_intent = None
+    scoped_spending = not fixed_policy_reply and classification.intent != "refusal" and re.search(
+        r"\b(?:spend|spent|spending|expenses)\b.*\b(?:on|from|using|with)\b", normalized,
+    )
+    if scoped_spending and (
+        "credit card" in normalized or any(account.nickname.casefold() in normalized for account in current_user.accounts)
+    ):
+        app_intent = "account_spending"
+    if app_intent and not UNSUPPORTED_WRITE.match(normalized) and not looks_like_edit(normalized):
+        if skill_usage_id is None:
+            skill_usage_id = reserve_slot(db, current_user.id, settings, receipt=payload.consentReceipt)
+        if settings.chat_edit_enabled:
+            _category_lock(db, current_user.id, consent.receipt)
+            clear_pending(db, current_user.id)
+        data = get_user_data(current_user, db).model_dump(include={"profile", "expenses", "subscriptions", "accounts"})
+        result = feature_answer(app_intent, data, normalized, today)
+        db.get(ChatUsage, skill_usage_id).status = "ok"
+        db.commit()
+        return result
     if (mode and not fixed_policy_reply and classification.intent not in {"refusal", "edit_category"}
             and not (followup or refers_to_row) and not UNSUPPORTED_WRITE.match(normalized)
             and not CONFIRM.fullmatch(normalized) and not (ordinal and payload.editReference)):
@@ -469,11 +526,12 @@ def chat(
             proposal, sql_result = _sql_or_skill(
                 db, current_user, payload.consentReceipt, message, payload.conversation, today, deadline, settings,
                 requires_skill=bool(preliminary.tool_calls and (
-                    preliminary.tool_calls[0].name in {"budget", "goals", "help"}
+                    preliminary.tool_calls[0].name in {"budget", "goals", "help", "merchant_spending"}
                     or preliminary.tool_calls[0].name == "subscriptions" and
                     preliminary.tool_calls[0].arguments.get("unused")
                 )),
                 mode=mode,
+                trace=trace,
             )
         else:
             proposal, _ = _call_text(
@@ -540,10 +598,14 @@ def chat(
             and (not explicit_list or proposal.skill == "list_transactions" and not proposal.needs_clarification)):
         result = _execute_read_skill(proposal, db, current_user, payload.consentReceipt, normalized, today, preliminary)
         if result is not None:
+            if trace is not None:
+                trace.append({"label": "Used the selected skill", "detail": "MoneyWise calculated the answer from your data."})
             db.get(ChatUsage, skill_usage_id).status = "ok"
             db.commit()
             return result
     if classification.intent == "list_transactions":
+        if trace is not None:
+            trace.append({"label": "Used the local ledger skill", "detail": "The server listed your own expense records."})
         if skill_usage_id is None:
             reserve_slot(db, current_user.id, settings, receipt=payload.consentReceipt, apply_global_chat_limit=False)
         return list_transactions(db, current_user.id, normalized, today)
@@ -616,7 +678,7 @@ def chat(
                 if handler is None or not isinstance(request.arguments, dict):
                     raise ValueError("Unknown or malformed tool call")
                 data = {} if request.name == "help" else get_user_data(current_user, db).model_dump(
-                    include={"profile", "expenses", "goals", "subscriptions"},
+                    include={"profile", "expenses", "goals", "subscriptions", "accounts"},
                 )
                 arguments = dict(request.arguments)
                 if request.name == "spending" and hosted:
@@ -663,5 +725,7 @@ def chat(
         raise ApiError(503, "Assistant is unavailable right now. Please try again") from None
     if reply == UNKNOWN_REPLY:
         reply = fallback(classification)
+    if trace is not None and skills_enabled:
+        trace.append({"label": "Used the local fallback", "detail": "MoneyWise handled the request without relying on a model proposal."})
     reply = reply.strip() or "Try asking about spending, budgets, subscriptions, or savings goals."
     return {"reply": reply if len(reply) <= 600 else reply[:599] + "…", "toolsUsed": tools_used}

@@ -176,6 +176,7 @@ def matching_expenses(db: Session, owner_id: int, query: EditQuery, category: st
     """Debits outside investment holdings; exact normalized merchant and exact paise."""
     stmt = select(Transaction).where(
         Transaction.user_id == owner_id, Transaction.txn_type == "debit", Transaction.is_investment.is_(False),
+        Transaction.kind == "expense", Transaction.bucket != "Transfer",
     )
     if query.start:
         stmt = stmt.where(Transaction.txn_date.between(query.start.isoformat(), query.end.isoformat()))
