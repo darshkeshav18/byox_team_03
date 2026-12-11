@@ -76,34 +76,116 @@ export function ordinalSuffixOf(i) {
   return `${i}th`;
 }
 
+export function isTransferTxn(txn) {
+  return Boolean(txn && (txn.kind === 'transfer' || txn.bucket === 'Transfer'));
+}
+
+export function countsAsSpend(txn, accountsById = null) {
+  if (!txn || isTransferTxn(txn)) return false;
+  if (txn.accountIncludeInBudget === false) return false;
+  if (accountsById && txn.accountId && accountsById[txn.accountId]) {
+    if (accountsById[txn.accountId].includeInBudget === false) return false;
+  }
+  if (txn.kind && txn.kind !== 'expense') return false;
+  return txn.type !== 'credit';
+}
+
+export function signedSpendEffect(txn, accountsById = null) {
+  if (!txn || isTransferTxn(txn)) return 0;
+  if (txn.accountIncludeInBudget === false) return 0;
+  if (accountsById && txn.accountId && accountsById[txn.accountId]) {
+    if (accountsById[txn.accountId].includeInBudget === false) return 0;
+  }
+  const amt = Number(txn.amount || 0);
+  if (txn.type === 'credit') {
+    return txn.kind === 'expense' ? -amt : 0;
+  }
+  if (txn.kind && txn.kind !== 'expense') return 0;
+  return amt;
+}
+
+export function countsAsIncome(txn, accountsById = null) {
+  if (!txn || isTransferTxn(txn)) return false;
+  if (txn.accountIncludeInBudget === false) return false;
+  if (accountsById && txn.accountId && accountsById[txn.accountId]) {
+    if (accountsById[txn.accountId].includeInBudget === false) return false;
+  }
+  if (txn.kind === 'expense') return false;
+  return txn.type === 'credit';
+}
+
+function indexAccounts(accounts = []) {
+  if (!Array.isArray(accounts) || accounts.length === 0) return null;
+  const map = {};
+  accounts.forEach((a) => {
+    if (a && a.id) map[a.id] = a;
+  });
+  return map;
+}
+
+export function computeAvailableBalance(budgetRemaining, accounts = []) {
+  const included = (accounts || []).filter(
+    (a) =>
+      a &&
+      a.active !== false &&
+      a.includeInBalance !== false &&
+      a.accountType !== 'credit_card' &&
+      a.balance !== null &&
+      a.balance !== undefined,
+  );
+  if (included.length > 0) {
+    const tracked = included.reduce((sum, a) => sum + Number(a.balance || 0), 0);
+    return {
+      availableBalance: Number(tracked.toFixed(2)),
+      balanceSource: 'accounts',
+      trackedAccountCount: included.length,
+    };
+  }
+  return {
+    availableBalance: Number(Number(budgetRemaining || 0).toFixed(2)),
+    balanceSource: 'budget',
+    trackedAccountCount: 0,
+  };
+}
+
 export function getCurrentMonthTransactions(expenses = [], referenceDate = null) {
   const ref = getRefUtcDate(referenceDate);
   return expenses.filter((x) => isSameMonth(x.date, ref));
 }
 
-export function getCurrentMonthExpenses(expenses = [], referenceDate = null) {
-  return getCurrentMonthTransactions(expenses, referenceDate).filter((x) => x.type !== 'credit');
+export function getCurrentMonthExpenses(expenses = [], referenceDate = null, accounts = []) {
+  const acctsMap = indexAccounts(accounts);
+  return getCurrentMonthTransactions(expenses, referenceDate).filter((x) => countsAsSpend(x, acctsMap));
 }
 
-export function computeMonthlySpentByCategory(expenses = [], referenceDate = null) {
+export function computeMonthlySpentByCategory(expenses = [], referenceDate = null, accounts = []) {
+  const ref = getRefUtcDate(referenceDate);
+  const acctsMap = indexAccounts(accounts);
   const spent = {};
-  getCurrentMonthExpenses(expenses, referenceDate).forEach((x) => {
+  getCurrentMonthTransactions(expenses, ref).forEach((x) => {
+    const delta = signedSpendEffect(x, acctsMap);
+    if (delta === 0) return;
     const cat = x.category || 'Uncategorized';
-    spent[cat] = (spent[cat] || 0) + Number(x.amount || 0);
+    spent[cat] = (spent[cat] || 0) + delta;
+  });
+  Object.keys(spent).forEach((k) => {
+    if (spent[k] <= 0) delete spent[k];
+    else spent[k] = Number(spent[k].toFixed(2));
   });
   return spent;
 }
 
-export function getFoodDeliveryStats(expenses = [], referenceDate = null) {
-  const list = getCurrentMonthExpenses(expenses, referenceDate).filter((x) => x.category === 'Food Delivery');
+export function getFoodDeliveryStats(expenses = [], referenceDate = null, accounts = []) {
+  const list = getCurrentMonthExpenses(expenses, referenceDate, accounts).filter((x) => x.category === 'Food Delivery');
   const total = list.reduce((acc, x) => acc + Number(x.amount || 0), 0);
   const count = list.length;
   const avg = count > 0 ? Math.round(total / count) : 0;
   return { total, count, avg };
 }
 
-export function getMoMHistory(profile, expenses = [], referenceDate = null) {
+export function getMoMHistory(profile, expenses = [], referenceDate = null, accounts = []) {
   const ref = getRefUtcDate(referenceDate);
+  const acctsMap = indexAccounts(accounts);
   const months = [];
   for (let i = 2; i >= 0; i -= 1) {
     months.push(new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() - i, 1)));
@@ -116,21 +198,27 @@ export function getMoMHistory(profile, expenses = [], referenceDate = null) {
   const savings = [0, 0, 0];
 
   expenses.forEach((x) => {
-    if (x.type === 'credit') return;
+    const delta = signedSpendEffect(x, acctsMap);
+    if (delta === 0) return;
     const expD = parseIsoDate(x.date);
     if (!expD) return;
     months.forEach((m, idx) => {
       if (expD.getUTCFullYear() === m.getUTCFullYear() && expD.getUTCMonth() === m.getUTCMonth()) {
-        const amt = Number(x.amount || 0);
-        if (x.bucket === 'Needs') needs[idx] += amt;
-        else if (x.bucket === 'Wants') wants[idx] += amt;
-        else if (x.bucket === 'Savings') savings[idx] += amt;
+        if (x.bucket === 'Needs') needs[idx] += delta;
+        else if (x.bucket === 'Wants') wants[idx] += delta;
+        else if (x.bucket === 'Savings') savings[idx] += delta;
       }
     });
   });
 
+  for (let i = 0; i < 3; i += 1) {
+    needs[i] = Math.max(0, needs[i]);
+    wants[i] = Math.max(0, wants[i]);
+    savings[i] = Math.max(0, savings[i]);
+  }
+
   if (needs[0] === 0 && needs[1] === 0 && profile) {
-    const inc = effectiveIncome(profile.income || 0, expenses, ref);
+    const inc = effectiveIncome(profile.income || 0, expenses, ref, accounts);
     needs[0] = Math.round(inc * 0.45);
     wants[0] = Math.round(inc * 0.32);
     savings[0] = Math.round(inc * 0.23);
@@ -142,15 +230,16 @@ export function getMoMHistory(profile, expenses = [], referenceDate = null) {
   return { labels, needs, wants, savings };
 }
 
-export function getMonthlyCredits(expenses = [], referenceDate = null) {
+export function getMonthlyCredits(expenses = [], referenceDate = null, accounts = []) {
   const ref = getRefUtcDate(referenceDate);
+  const acctsMap = indexAccounts(accounts);
   return expenses
-    .filter((x) => isSameMonth(x.date, ref) && x.type === 'credit')
+    .filter((x) => isSameMonth(x.date, ref) && countsAsIncome(x, acctsMap))
     .reduce((acc, x) => acc + Number(x.amount || 0), 0);
 }
 
-export function effectiveIncome(baseIncome, expenses = [], referenceDate = null) {
-  return Number(baseIncome || 0) + getMonthlyCredits(expenses, referenceDate);
+export function effectiveIncome(baseIncome, expenses = [], referenceDate = null, accounts = []) {
+  return Number(baseIncome || 0) + getMonthlyCredits(expenses, referenceDate, accounts);
 }
 
 export function normalizeSplits(needs, wants, savings, activeSlider = 'needs') {
@@ -212,27 +301,35 @@ export function normalizeSplits(needs, wants, savings, activeSlider = 'needs') {
   return { needs: n, wants: w, savings: s };
 }
 
-export function computeMonthlySpent(expenses = [], referenceDate = null) {
+export function computeMonthlySpent(expenses = [], referenceDate = null, accounts = []) {
+  const ref = getRefUtcDate(referenceDate);
+  const acctsMap = indexAccounts(accounts);
   const spent = { Needs: 0, Wants: 0, Savings: 0 };
-  getCurrentMonthExpenses(expenses, referenceDate).forEach((x) => {
-    if (spent[x.bucket] !== undefined) {
-      spent[x.bucket] += Number(x.amount || 0);
+  getCurrentMonthTransactions(expenses, ref).forEach((x) => {
+    const delta = signedSpendEffect(x, acctsMap);
+    if (delta !== 0 && spent[x.bucket] !== undefined) {
+      spent[x.bucket] += delta;
     }
   });
-  return spent;
+  return {
+    Needs: Math.max(0, spent.Needs),
+    Wants: Math.max(0, spent.Wants),
+    Savings: Math.max(0, spent.Savings),
+  };
 }
 
-export function computeDashboardSummary(profile, expenses = [], referenceDate = null) {
+export function computeDashboardSummary(profile, expenses = [], referenceDate = null, accounts = []) {
   const ref = getRefUtcDate(referenceDate);
   const baseIncome = Number(profile?.income || 0);
-  const monthlyCredits = getMonthlyCredits(expenses, ref);
+  const monthlyCredits = getMonthlyCredits(expenses, ref, accounts);
   const income = baseIncome + monthlyCredits;
   const splits = profile?.budgetSplits || { needs: 50, wants: 30, savings: 20 };
 
-  const spent = computeMonthlySpent(expenses, ref);
+  const spent = computeMonthlySpent(expenses, ref, accounts);
   const totalSpent = spent.Needs + spent.Wants;
   const totalSaved = spent.Savings;
   const remaining = income - (totalSpent + totalSaved);
+  const availInfo = computeAvailableBalance(remaining, accounts);
 
   const daysInMonth = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + 1, 0)).getUTCDate();
   const remainingDays = Math.max(1, daysInMonth - ref.getUTCDate() + 1);
@@ -266,6 +363,9 @@ export function computeDashboardSummary(profile, expenses = [], referenceDate = 
     totalSpent: Number(totalSpent.toFixed(2)),
     totalSaved: Number(totalSaved.toFixed(2)),
     remaining: Number(remaining.toFixed(2)),
+    availableBalance: availInfo.availableBalance,
+    balanceSource: availInfo.balanceSource,
+    trackedAccountCount: availInfo.trackedAccountCount,
     savedPercent: income > 0 ? Math.round((totalSaved / income) * 100) : 0,
     spentPercent: income > 0 ? Math.round((totalSpent / income) * 100) : 0,
     buckets,
@@ -315,9 +415,11 @@ export function computeInvestmentSummary(
   expenses = [],
   referenceDate = null,
   assetTypes = DEFAULT_INVESTMENT_ASSET_TYPES,
+  accounts = [],
 ) {
   const ref = getRefUtcDate(referenceDate);
-  const income = effectiveIncome(profile?.income || 0, expenses, ref);
+  const acctsMap = indexAccounts(accounts);
+  const income = effectiveIncome(profile?.income || 0, expenses, ref, accounts);
   const holdingsMap = new Map();
   let monthlyRate = 0;
   const allocationByType = {};
@@ -326,6 +428,7 @@ export function computeInvestmentSummary(
   });
 
   expenses.forEach((exp) => {
+    if (!countsAsSpend(exp, acctsMap)) return;
     if (exp.bucket === 'Savings' && exp.isInvestment) {
       let type = exp.assetType || 'Others';
       if (allocationByType[type] === undefined) type = 'Others';
@@ -368,11 +471,11 @@ export function computeInvestmentSummary(
   };
 }
 
-export function computeMonthlyAudit(profile, expenses = [], referenceDate = null) {
+export function computeMonthlyAudit(profile, expenses = [], referenceDate = null, accounts = []) {
   const ref = getRefUtcDate(referenceDate);
-  const income = effectiveIncome(profile?.income || 0, expenses, ref);
+  const income = effectiveIncome(profile?.income || 0, expenses, ref, accounts);
   const splits = profile?.budgetSplits || { needs: 50, wants: 30, savings: 20 };
-  const spent = computeMonthlySpent(expenses, ref);
+  const spent = computeMonthlySpent(expenses, ref, accounts);
 
   let score = 100;
   const rows = [];
@@ -440,13 +543,15 @@ export function computeSubscriptionsSummary(
   expenses = [],
   wantsBudget = 0,
   referenceDate = null,
+  accounts = [],
 ) {
   const ref = getRefUtcDate(referenceDate);
+  const acctsMap = indexAccounts(accounts);
   const merged = subscriptions.map((s) => ({ ...s, isFromExpenses: false }));
   const seen = new Set(merged.map((s) => String(s.name || '').toLowerCase()));
 
   expenses.forEach((x) => {
-    if (!isSameMonth(x.date, ref)) return;
+    if (!isSameMonth(x.date, ref) || !countsAsSpend(x, acctsMap)) return;
     const note = String(x.note || '');
     const isSubLike =
       Boolean(x.isRecurring) ||
@@ -507,17 +612,17 @@ export function computeSubscriptionsSummary(
   };
 }
 
-export function evaluateBudgetAlerts(profile, expenses = [], subscriptions = [], referenceDate = null) {
+export function evaluateBudgetAlerts(profile, expenses = [], subscriptions = [], referenceDate = null, accounts = []) {
   if (!profile) return [];
   const ref = getRefUtcDate(referenceDate);
-  const income = effectiveIncome(profile.income || 0, expenses, ref);
+  const income = effectiveIncome(profile.income || 0, expenses, ref, accounts);
   const splits = profile.budgetSplits || { needs: 50, wants: 30, savings: 20 };
-  const spent = computeMonthlySpent(expenses, ref);
+  const spent = computeMonthlySpent(expenses, ref, accounts);
   const isMidMonth = ref.getUTCDate() <= 15;
   const alerts = [];
 
   const uncatCount = expenses.filter(
-    (x) => x.bucket === 'Uncategorized' || x.category === 'Uncategorized',
+    (x) => !isTransferTxn(x) && (x.bucket === 'Uncategorized' || x.category === 'Uncategorized'),
   ).length;
   if (uncatCount > 0) {
     alerts.push({
@@ -580,9 +685,10 @@ export function evaluateThresholdNotification(
   preferences = {},
   lastNotifiedTxnId = '',
   referenceDate = null,
+  accounts = [],
 ) {
   const overspendEnabled = preferences?.notifications?.overspend !== false;
-  if (!overspendEnabled || !profile || !txn || txn.type === 'credit') {
+  if (!overspendEnabled || !profile || !txn || !countsAsSpend(txn, indexAccounts(accounts))) {
     return { updatedPreferences: preferences, notification: null, nextLastNotifiedTxnId: lastNotifiedTxnId };
   }
   if (txn.id && txn.id === lastNotifiedTxnId) {
@@ -595,7 +701,7 @@ export function evaluateThresholdNotification(
   }
 
   const ref = getRefUtcDate(referenceDate);
-  const income = effectiveIncome(profile.income || 0, expenses, ref);
+  const income = effectiveIncome(profile.income || 0, expenses, ref, accounts);
   const splits = profile.budgetSplits || { needs: 50, wants: 30, savings: 20 };
   const limitPct = bucket === 'Needs' ? splits.needs : splits.wants;
   const limitAmt = Math.round(income * (limitPct / 100));
@@ -604,9 +710,7 @@ export function evaluateThresholdNotification(
   }
 
   const monthKey = `${ref.getUTCFullYear()}-${String(ref.getUTCMonth() + 1).padStart(2, '0')}`;
-  const totalSpent = getCurrentMonthExpenses(expenses, ref)
-    .filter((x) => x.bucket === bucket)
-    .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+  const totalSpent = computeMonthlySpent(expenses, ref, accounts)[bucket] || 0;
 
   const remaining = limitAmt - totalSpent;
   const spentPct = (totalSpent / limitAmt) * 100;

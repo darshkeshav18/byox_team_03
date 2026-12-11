@@ -1,10 +1,15 @@
 import React, { useRef, useState } from 'react';
 import {
+  Activity,
+  AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
+  Bug,
   Eye,
   EyeOff,
   Info,
+  Landmark,
+  Mic,
   PieChart,
   PiggyBank,
   Plus,
@@ -16,16 +21,25 @@ import {
   formatNumber,
   getCurrentMonthExpenses,
 } from '../lib/budgetMath.js';
+import { computeFinancialHealthScore } from '../lib/healthScore.js';
 import TourTooltip from './TourTooltip.jsx';
 
 export default function DashboardTab({
   profile,
   expenses,
+  accounts = [],
+  subscriptions = [],
+  selectedAccountId = 'all',
+  onSelectAccount,
+  onConfigureAccount,
+  onDismissNewAccount,
+  onNavigateAccounts,
   hideBalance,
   onToggleBalanceVisibility,
   onRefresh,
   onQuickAction,
   onViewAllTransactions,
+  onOpenBugReport,
   activeTourStep,
   onDismissTourStep,
 }) {
@@ -35,8 +49,19 @@ export default function DashboardTab({
 
   if (!profile) return null;
 
-  const summary = computeDashboardSummary(profile, expenses);
-  const recentTxns = [...getCurrentMonthExpenses(expenses)]
+  const activeAccounts = accounts.filter((a) => a && a.active !== false);
+  const pendingSetup = activeAccounts.filter((a) => a.needsSetup);
+  const selectedAccount =
+    selectedAccountId && selectedAccountId !== 'all'
+      ? activeAccounts.find((a) => a.id === selectedAccountId) || null
+      : null;
+
+  const visibleExpenses = selectedAccount
+    ? expenses.filter((x) => x.accountId === selectedAccount.id)
+    : expenses;
+  const summary = computeDashboardSummary(profile, visibleExpenses, null, accounts);
+  const health = computeFinancialHealthScore(profile, expenses, subscriptions, new Date(), accounts);
+  const recentTxns = [...getCurrentMonthExpenses(visibleExpenses, null, accounts)]
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 5);
 
@@ -91,11 +116,82 @@ export default function DashboardTab({
         <span>{ptrState === 'syncing' ? 'Syncing...' : 'Pull to refresh...'}</span>
       </div>
 
+      {/* New Account Prompt Banner */}
+      {pendingSetup.length > 0 && (
+        <div className="new-account-banner" role="region" aria-label="New account detected">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <AlertCircle size={18} style={{ color: 'var(--color-accent)', flexShrink: 0 }} />
+            <span style={{ fontSize: '0.86rem' }}>
+              <strong>
+                New account detected: {pendingSetup[0].bank}
+                {pendingSetup[0].maskedLast4 ? ` •••• ${pendingSetup[0].maskedLast4}` : ''}
+              </strong>{' '}
+              — Name it, confirm type, and choose whether it counts in your budget.
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem' }}
+              onClick={() => onConfigureAccount?.(pendingSetup[0])}
+            >
+              Configure
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ fontSize: '0.78rem', padding: '0.35rem 0.7rem' }}
+              onClick={() => onDismissNewAccount?.(pendingSetup[0].id)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Account Scope Switcher */}
+      {activeAccounts.length > 0 && (
+        <div className="account-switcher-bar">
+          <div className="account-switcher-left">
+            <Landmark size={15} style={{ color: 'var(--color-accent)' }} />
+            <label htmlFor="dash-account-switcher">Account Scope</label>
+            <select
+              id="dash-account-switcher"
+              className="select-filter"
+              value={selectedAccount ? selectedAccount.id : 'all'}
+              onChange={(e) => onSelectAccount?.(e.target.value)}
+            >
+              <option value="all">All Budget Accounts ({activeAccounts.filter((a) => a.includeInBudget !== false).length})</option>
+              {activeAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nickname}
+                  {a.maskedLast4 ? ` (••${a.maskedLast4})` : ''}
+                  {a.includeInBudget === false ? ' [Excluded]' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+            onClick={onNavigateAccounts}
+          >
+            Manage Accounts ({activeAccounts.length})
+          </button>
+        </div>
+      )}
+
       {/* Balance & Summary Metrics */}
       <div className="dashboard-top-grid">
         <div className="card grand-balance-card has-tour-tooltip">
           <div className="balance-card-header">
-            <span>Available Balance</span>
+            <span>
+              {selectedAccount
+                ? `${selectedAccount.nickname} Balance`
+                : 'Available Balance'}
+            </span>
             <span
               id="balance-toggle-eye"
               onClick={onToggleBalanceVisibility}
@@ -108,17 +204,39 @@ export default function DashboardTab({
             </span>
           </div>
           <h1 className="balance-amount" id="dash-remaining-balance">
-            {hideBalance ? '••••••' : `₹${formatNumber(summary.remaining)}`}
+            {hideBalance
+              ? '••••••'
+              : selectedAccount
+                ? selectedAccount.balance !== null && selectedAccount.balance !== undefined
+                  ? `₹${formatNumber(selectedAccount.balance)}`
+                  : 'Not tracked'
+                : `₹${formatNumber(summary.availableBalance)}`}
           </h1>
-          <p className="account-number">Account no: ••• ••• xxxx</p>
+          <p className="account-number">
+            {selectedAccount
+              ? `${selectedAccount.bank}${selectedAccount.maskedLast4 ? ` · •••• ${selectedAccount.maskedLast4}` : ''} · Budget left ₹${formatNumber(summary.remaining)}`
+              : summary.balanceSource === 'accounts'
+                ? `Across ${summary.trackedAccountCount} included bank account(s) · Budget left ₹${formatNumber(summary.remaining)}`
+                : 'Monthly Budget Pool (no tracked bank balances yet)'}
+          </p>
           <div className="balance-actions">
             <button
               type="button"
               className="btn balance-btn"
-              style={{ width: '100%' }}
+              style={{ flex: 1 }}
               onClick={() => onQuickAction('income')}
             >
               <Plus style={{ width: '14px' }} /> Add Money
+            </button>
+            <button
+              type="button"
+              id="btn-dash-health-pill"
+              className="btn health-score-pill-btn"
+              onClick={() => onQuickAction('insights')}
+              title={`Financial Health Score: ${health.score}/100 · Weakest area: ${health.weakestFactor}`}
+            >
+              <Activity size={14} />
+              <span>Health {health.score}/100 ({health.grade})</span>
             </button>
           </div>
           <TourTooltip step={1} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
@@ -167,6 +285,15 @@ export default function DashboardTab({
               <Plus />
             </div>
             <span>Log Spend</span>
+          </div>
+          <div className="quick-action-card" id="btn-dash-voice-add" onClick={() => onQuickAction('voice')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(99, 102, 241, 0.14)', color: 'var(--color-accent)' }}
+            >
+              <Mic />
+            </div>
+            <span>Voice Add</span>
           </div>
           <div className="quick-action-card" onClick={() => onQuickAction('subscription')}>
             <div
@@ -318,7 +445,9 @@ export default function DashboardTab({
                       <span className={`txn-amount ${isCreditStyle ? 'txn-amount-credit' : 'txn-amount-debit'}`}>
                         {isCreditStyle ? '+' : '-'}₹{formatNumber(exp.amount)}
                       </span>
-                      <span className="txn-bucket-label">{exp.bucket}</span>
+                      <span className="txn-bucket-label">
+                        {exp.accountLabel ? `${exp.accountLabel} · ${exp.bucket}` : exp.bucket}
+                      </span>
                     </div>
                   </div>
                 );
@@ -327,6 +456,21 @@ export default function DashboardTab({
           </div>
         </div>
       </div>
+
+      {onOpenBugReport && (
+        <div className="dashboard-footer-bar">
+          <span>Notice an issue or calculation mismatch?</span>
+          <button
+            type="button"
+            id="btn-dash-bug-report"
+            className="btn btn-secondary"
+            style={{ padding: '0.38rem 0.75rem', fontSize: '0.78rem' }}
+            onClick={onOpenBugReport}
+          >
+            <Bug size={14} /> Report a Bug
+          </button>
+        </div>
+      )}
     </div>
   );
 }

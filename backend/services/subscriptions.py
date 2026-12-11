@@ -33,6 +33,10 @@ def merge_subscriptions(
     seen_names = {str(sub.get("name") or "").lower() for sub in merged}
 
     for exp in expenses:
+        if exp.get("kind") == "transfer" or exp.get("bucket") == "Transfer":
+            continue
+        if exp.get("accountIncludeInBudget") is False:
+            continue
         parsed = _parse_date(exp.get("date"))
         if parsed is None or parsed.year != ref.year or parsed.month != ref.month:
             continue

@@ -19,7 +19,7 @@ from backend.database import (
     normalize_database_url,
     validate_production_safety,
 )
-from backend.routers import admin, auth, budgets, chat, goals, ingest, reports, subscriptions, transactions, user_data
+from backend.routers import accounts, admin, analytics, auth, budgets, chat, feedback, goals, ingest, reports, subscriptions, transactions, user_data
 from backend.schemas import HealthResponse
 from backend.security import ApiError
 from backend.routers import categorization
@@ -54,7 +54,29 @@ app = FastAPI(
     version="2.0.0",
     description="Python/FastAPI backend for MoneyWise Personal Wealth & 50/30/20 Engine",
     lifespan=lifespan,
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach baseline OWASP HTTP security headers and CSP to every response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=(self)")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    )
+    if get_settings().is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 app.add_middleware(
     CORSMiddleware,
@@ -75,12 +97,16 @@ async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
 app.include_router(auth.router)
 app.include_router(user_data.router)
 app.include_router(transactions.router)
+app.include_router(transactions.ledger_ops_router)
+app.include_router(accounts.router)
 app.include_router(budgets.meta_router)
 app.include_router(budgets.budgets_router)
 app.include_router(goals.router)
 app.include_router(subscriptions.router)
 app.include_router(ingest.router)
 app.include_router(categorization.router)
+app.include_router(analytics.router)
+app.include_router(feedback.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
 app.include_router(chat.router)
@@ -109,6 +135,9 @@ def api_not_found(unmatched: str = "") -> JSONResponse:
 @app.get("/{spa_path:path}", include_in_schema=False)
 def serve_frontend_spa(spa_path: str = ""):
     """Serve built static assets from frontend/dist and fall back to index.html for client-side routes."""
+    if any(part.startswith(".") for part in spa_path.split("/") if part):
+        return JSONResponse(status_code=404, content={"error": "Not found"})
+
     dist_root = get_frontend_dist_dir().resolve()
     index_file = dist_root / "index.html"
     if not index_file.is_file():

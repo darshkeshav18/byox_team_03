@@ -7,6 +7,7 @@ import TourTooltip from './TourTooltip.jsx';
 export default function ReportTab({
   profile,
   expenses,
+  accounts = [],
   user,
   token,
   onShowToast,
@@ -15,7 +16,7 @@ export default function ReportTab({
 }) {
   const [downloadingKind, setDownloadingKind] = useState('');
 
-  const audit = useMemo(() => computeMonthlyAudit(profile, expenses), [profile, expenses]);
+  const audit = useMemo(() => computeMonthlyAudit(profile, expenses, null, accounts), [profile, expenses, accounts]);
   const monthLabel = useMemo(
     () => new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
     [],

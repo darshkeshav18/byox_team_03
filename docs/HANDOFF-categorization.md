@@ -282,3 +282,23 @@ Still open (do not assume answers):
   expected to merge first. Toshimah decides the merge order.
 - Do not touch the browser-save or date bugs without approval.
 - End of session: update sections 4 and 5, commit, push.
+
+---
+
+## 7. Multi-Account & Transfer Integration Contract for Codex (Chatbot)
+
+On branch `multi-account` (`0007_multi_account`, after `0006_chat_category_edit`), MoneyWise adds an `accounts` table and `transactions.account_id`, `transactions.kind` (`expense | income | transfer`), `transactions.transfer_pair_id`, and `transactions.suggested_transfer_pair_id`. Chatbot code was intentionally left untouched on this branch. Before reading multi-account transactions in chat tools or SQL views, **Codex should apply these exact updates**:
+
+1. **Canonical Spend Predicate (`transaction_counts_as_spend_filter` / `counts_as_spend` in `backend/services/budget_503020.py`):**
+   - Join `Transaction` (`outerjoin Account` on `Transaction.account_id == Account.id`).
+   - Positive outflows count **only** when `kind == 'expense'`, `txn_type == 'debit'`, `bucket != 'Transfer'`, AND `(account_id IS NULL OR accounts.include_in_budget IS TRUE)`.
+   - Transfers (`kind == 'transfer'` / `bucket == 'Transfer'`, including CC bill payments and own-account transfers) and accounts with `include_in_budget = false` must be **excluded** from Needs/Wants/Savings totals, top categories, pace, budget remaining, subscription detection, and comparisons.
+   - Credit-card refunds/reversals (`kind == 'expense'` AND `txn_type == 'credit'`) **reduce** card/bucket spend (`signed_spend_effect`) and must **never** be counted as income (`counts_as_income` excludes `kind == 'expense'` and `kind == 'transfer'`).
+2. **Account Filtering & Attribution in Chatbot Responses / Ledger Lists:**
+   - Support an optional `account` slot or column in `transactions` / `spending` queries joined via `accounts.nickname`, `accounts.bank`, and `accounts.account_type`.
+   - Use `compute_dashboard_summary(..., accounts=...)` when answering "available balance" vs "budget left to spend".
+3. **Strict Privacy Rule for Gemini / External Providers:**
+   - **Never** send `accounts.balance`, `accounts.credit_limit`, `accounts.masked_last4`, full account numbers, or raw SMS text to Gemini or any third-party LLM provider (only send generic redacted intent/slot tokens as today).
+4. **Demo Seed Coordination (`demo-production`):**
+   - `backend/multi_account_demo.py` provides `seed_multi_account_demo(db, user)` with SBI Daily Spend (`**1234`), Axis Bill Pay (`**5678`, `include_in_budget=False`, `include_in_balance=False`), and HDFC Credit Card (`**4422`, `include_in_budget=True`, `include_in_balance=False`) plus the 3 teacher demo scenarios; `backend/demo_seed.py` should invoke it when `demo-production` merges with `multi-account`.
+
