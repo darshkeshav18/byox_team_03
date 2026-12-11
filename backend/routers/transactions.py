@@ -1,5 +1,6 @@
 """Single transaction endpoint (/api/transaction/add) with 5-second dedupe."""
 
+import math
 import secrets
 from datetime import datetime, timezone
 
@@ -50,6 +51,8 @@ def add_transaction(
         raise ApiError(400, "Amount and type are required")
 
     amount = float(payload.amount)
+    if not math.isfinite(amount) or amount <= 0:
+        raise ApiError(400, "Amount must be a finite number greater than zero")
     bucket, sub_category, is_credit = _map_bucket_and_category(payload.type, payload.category)
     canonical_type = "credit" if is_credit else "debit"
 
@@ -84,7 +87,8 @@ def add_transaction(
 
     ts_ms = int(payload.timestamp) if payload.timestamp is not None else int(datetime.now(timezone.utc).timestamp() * 1000)
     txn_date = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
-    note = payload.reason or ("Credit alert received" if is_credit else f"{payload.bank} transaction")
+    raw_note = payload.reason or ("Credit alert received" if is_credit else f"{payload.bank} transaction")
+    note = str(raw_note)[:500]
 
     new_txn = Transaction(
         external_id=secrets.token_hex(4),

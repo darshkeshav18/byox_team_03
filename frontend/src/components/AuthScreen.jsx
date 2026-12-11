@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { UserCheck } from 'lucide-react';
 
-export default function AuthScreen({ onLogin, onRegister, onGuest, onShowToast }) {
+export default function AuthScreen({ onLogin, onRegister, onGuest, onShowToast, onNavigate }) {
   const [activeTab, setActiveTab] = useState('login');
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -183,6 +183,32 @@ export default function AuthScreen({ onLogin, onRegister, onGuest, onShowToast }
         >
           <UserCheck style={{ width: '16px' }} /> Continue as Guest
         </button>
+
+        <div className="auth-legal-links">
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              if (onNavigate) {
+                e.preventDefault();
+                onNavigate('/privacy');
+              }
+            }}
+          >
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/terms"
+            onClick={(e) => {
+              if (onNavigate) {
+                e.preventDefault();
+                onNavigate('/terms');
+              }
+            }}
+          >
+            Terms &amp; Conditions
+          </a>
+        </div>
       </div>
     </div>
   );

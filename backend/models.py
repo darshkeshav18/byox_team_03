@@ -354,3 +354,22 @@ class ChatCategoryAction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BugReport(Base):
+    """User-submitted bug report stored safely for dashboard triage."""
+
+    __tablename__ = "bug_reports"
+    __table_args__ = (Index("ix_bug_reports_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reporter_username: Mapped[str] = mapped_column(String(64), default="anonymous", nullable=False)
+    title: Mapped[str] = mapped_column(String(140), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+    page_path: Mapped[str] = mapped_column(String(120), default="/", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

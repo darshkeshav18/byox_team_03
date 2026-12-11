@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Award,
+  Bug,
   CalendarRange,
   Landmark,
   LayoutDashboard,
@@ -39,6 +40,8 @@ export default function Sidebar({
   darkMode,
   onToggleTheme,
   onLogout,
+  onOpenBugReport,
+  onNavigate,
 }) {
   const initials = username ? username.substring(0, 2).toUpperCase() : 'MW';
 
@@ -86,10 +89,45 @@ export default function Sidebar({
           <button type="button" className="btn-icon" onClick={onToggleTheme} title="Toggle Theme">
             {darkMode ? <Sun id="theme-toggle-icon-sidebar" /> : <Moon id="theme-toggle-icon-sidebar" />}
           </button>
+          {onOpenBugReport && (
+            <button
+              type="button"
+              id="btn-sidebar-bug-report"
+              className="btn-icon"
+              onClick={onOpenBugReport}
+              title="Report a Bug"
+              aria-label="Report a Bug"
+            >
+              <Bug />
+            </button>
+          )}
           <button type="button" className="btn-icon" onClick={onLogout} title="Logout">
             <LogOut />
           </button>
         </div>
+        {onNavigate && (
+          <div className="sidebar-legal-links">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/privacy');
+              }}
+            >
+              Privacy
+            </a>
+            <span>·</span>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/terms');
+              }}
+            >
+              Terms
+            </a>
+          </div>
+        )}
       </div>
     </aside>
   );

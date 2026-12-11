@@ -5,6 +5,7 @@ import AddIncomeModal from './components/AddIncomeModal.jsx';
 import AdminPage from './components/AdminPage.jsx';
 import AlertsDeck from './components/AlertsDeck.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
+import BugReportModal from './components/BugReportModal.jsx';
 import ChatTab from './components/ChatTab.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import DashboardTab from './components/DashboardTab.jsx';
@@ -14,8 +15,10 @@ import GoalModal from './components/GoalModal.jsx';
 import GoalsTab from './components/GoalsTab.jsx';
 import InsightsTab from './components/InsightsTab.jsx';
 import InvestmentsTab from './components/InvestmentsTab.jsx';
+import LegalPage from './components/LegalPage.jsx';
 import MobileHeader from './components/MobileHeader.jsx';
 import MobileNavBar from './components/MobileNavBar.jsx';
+import NotFoundPage from './components/NotFoundPage.jsx';
 import OnboardingScreen from './components/OnboardingScreen.jsx';
 import PromptDialog from './components/PromptDialog.jsx';
 import ReportTab from './components/ReportTab.jsx';
@@ -26,6 +29,7 @@ import SubscriptionsTab from './components/SubscriptionsTab.jsx';
 import ToastContainer from './components/ToastContainer.jsx';
 import { TOUR_STEPS_META } from './components/TourTooltip.jsx';
 import UncategorizedModal from './components/UncategorizedModal.jsx';
+import VoiceQuickAddModal from './components/VoiceQuickAddModal.jsx';
 import {
   notifyLoginSuccess,
   notifyLogout,
@@ -129,6 +133,11 @@ export default function App() {
   const [goalModalState, setGoalModalState] = useState({ open: false, item: null });
   const [addIncomeOpen, setAddIncomeOpen] = useState(false);
   const [uncatOpen, setUncatOpen] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [initialSyncPending, setInitialSyncPending] = useState(
+    () => Boolean(user?.loggedIn && !user?.isGuest && token && !profile),
+  );
   const [confirmState, setConfirmState] = useState(null);
   const confirmResolveRef = useRef(null);
   const [promptState, setPromptState] = useState(null);
@@ -380,6 +389,8 @@ export default function App() {
         setUser({ loggedIn: false, username: '', isGuest: false });
         setProfile(null);
       }
+    } finally {
+      setInitialSyncPending(false);
     }
   }, [user?.loggedIn, user?.isGuest, persistLocal]);
 
@@ -1241,6 +1252,29 @@ export default function App() {
     showToast('All local ledger data cleared', 'warning');
   };
 
+  const navigate = (nextPath) => {
+    window.history.pushState(null, '', nextPath);
+    setPathname(nextPath);
+  };
+
+  if (pathname === '/privacy' || pathname === '/privacy.html') {
+    return (
+      <>
+        <LegalPage type="privacy" onBack={() => navigate('/')} />
+        <ToastContainer toasts={toasts} />
+      </>
+    );
+  }
+
+  if (pathname === '/terms' || pathname === '/terms.html') {
+    return (
+      <>
+        <LegalPage type="terms" onBack={() => navigate('/')} />
+        <ToastContainer toasts={toasts} />
+      </>
+    );
+  }
+
   if (pathname === '/admin') {
     return (
       <>
@@ -1249,12 +1283,18 @@ export default function App() {
           user={user}
           onTokenChange={setToken}
           onUserChange={setUser}
-          onBackToApp={() => {
-            window.history.pushState(null, '', '/');
-            setPathname('/');
-          }}
+          onBackToApp={() => navigate('/')}
           onShowToast={showToast}
         />
+        <ToastContainer toasts={toasts} />
+      </>
+    );
+  }
+
+  if (pathname !== '/' && pathname !== '/index.html') {
+    return (
+      <>
+        <NotFoundPage pathname={pathname} onGoHome={() => navigate('/')} />
         <ToastContainer toasts={toasts} />
       </>
     );
@@ -1277,9 +1317,22 @@ export default function App() {
           onRegister={handleRegister}
           onGuest={handleGuest}
           onShowToast={showToast}
+          onNavigate={navigate}
         />
         <ToastContainer toasts={toasts} />
       </>
+    );
+  }
+
+  if (initialSyncPending && !profile) {
+    return (
+      <div className="legal-page-shell">
+        <div className="card status-page-card" id="app-loading-state">
+          <div className="pull-to-refresh-spinner" style={{ width: '28px', height: '28px', margin: '0 auto' }} />
+          <h3>Loading your workspace...</h3>
+          <p>Syncing your accounts, ledger records, and financial health score.</p>
+        </div>
+      </div>
     );
   }
 
@@ -1310,6 +1363,8 @@ export default function App() {
           darkMode={preferences?.darkMode !== false}
           onToggleTheme={handleToggleTheme}
           onLogout={handleLogout}
+          onOpenBugReport={() => setBugModalOpen(true)}
+          onNavigate={navigate}
         />
 
         <MobileHeader
@@ -1347,6 +1402,7 @@ export default function App() {
               profile={profile}
               expenses={expenses}
               accounts={accounts}
+              subscriptions={subscriptions}
               selectedAccountId={selectedAccountId}
               onSelectAccount={setSelectedAccountId}
               onConfigureAccount={(acct) => setAccountModalState({ open: true, item: acct })}
@@ -1359,10 +1415,12 @@ export default function App() {
                 if (kind === 'insights') handleSelectTab('insights');
                 else if (kind === 'income') setAddIncomeOpen(true);
                 else if (kind === 'expense') setExpenseModalState({ open: true, item: null });
+                else if (kind === 'voice') setVoiceModalOpen(true);
                 else if (kind === 'subscription') setSubModalState({ open: true, item: null });
                 else if (kind === 'goal') setGoalModalState({ open: true, item: null });
               }}
               onViewAllTransactions={() => handleSelectTab('expenses')}
+              onOpenBugReport={() => setBugModalOpen(true)}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
             />
@@ -1378,6 +1436,7 @@ export default function App() {
               onConfirmSuggestedTransfer={handleConfirmSuggestedTransfer}
               onDismissSuggestedTransfer={handleDismissSuggestedTransfer}
               onOpenExpenseModal={(item) => setExpenseModalState({ open: true, item })}
+              onOpenVoiceModal={() => setVoiceModalOpen(true)}
               onDeleteExpense={handleDeleteExpense}
               onApplySuggestedCategory={handleApplySuggestedCategory}
               activeTourStep={tourStep}
@@ -1454,6 +1513,7 @@ export default function App() {
               profile={profile}
               expenses={expenses}
               accounts={accounts}
+              subscriptions={subscriptions}
               darkMode={preferences?.darkMode !== false}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
@@ -1548,6 +1608,21 @@ export default function App() {
         item={uncategorizedList[0] || null}
         onClose={() => setUncatOpen(false)}
         onResolveBucket={handleResolveUncategorized}
+      />
+
+      <VoiceQuickAddModal
+        isOpen={voiceModalOpen}
+        accounts={accounts}
+        onClose={() => setVoiceModalOpen(false)}
+        onSaveExpense={handleSaveExpense}
+        onShowToast={showToast}
+      />
+
+      <BugReportModal
+        isOpen={bugModalOpen}
+        onClose={() => setBugModalOpen(false)}
+        pagePath={`/${activeTab}`}
+        onShowToast={showToast}
       />
 
       <ConfirmDialog dialog={confirmState} onResolve={handleConfirmResolve} />

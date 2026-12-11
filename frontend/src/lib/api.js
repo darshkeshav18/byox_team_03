@@ -193,3 +193,22 @@ export function dismissSuggestedTransferApi(token, suggestedPairId) {
     token,
   );
 }
+
+export function fetchHealthScore(token) {
+  return requestJson('/api/analytics/health-score', { method: 'GET' }, token);
+}
+
+export function submitBugReport(token, payload) {
+  return requestJson(
+    '/api/feedback/bugs',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token,
+  );
+}
+
+export function fetchBugReports(token) {
+  return requestJson('/api/feedback/bugs', { method: 'GET' }, token);
+}

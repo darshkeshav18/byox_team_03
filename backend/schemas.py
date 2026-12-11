@@ -1,6 +1,8 @@
 """Pydantic v2 request and response schemas for MoneyWise."""
 
+import math
 import re
+from datetime import date as dt_date
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -186,7 +188,15 @@ class ExpenseSchema(BaseModel):
 
     @model_validator(mode="after")
     def validate_asset_type(self) -> "ExpenseSchema":
-        """Reject unknown asset types when marking a transaction as an investment."""
+        """Reject non-finite amounts, invalid dates, or unknown asset types."""
+        if not math.isfinite(float(self.amount)) or float(self.amount) <= 0:
+            raise ValueError("Transaction amount must be a finite number greater than zero")
+        try:
+            dt_date.fromisoformat(str(self.date)[:10])
+        except ValueError as exc:
+            raise ValueError("Transaction date must be in YYYY-MM-DD format") from exc
+        if len(self.note or "") > 500:
+            self.note = (self.note or "")[:500]
         if self.isInvestment or self.assetType:
             if self.assetType not in INVESTMENT_ASSET_TYPES:
                 allowed = ", ".join(INVESTMENT_ASSET_TYPES)

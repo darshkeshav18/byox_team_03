@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Edit3, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowLeftRight, Edit3, Mic, Plus, ReceiptText, Repeat, Trash2, TrendingUp } from 'lucide-react';
 import { formatDate, formatNumber, getCurrentMonthTransactions } from '../lib/budgetMath.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getStoredToken } from '../lib/api.js';
@@ -23,6 +23,7 @@ export default function ExpensesTab({
   onConfirmSuggestedTransfer,
   onDismissSuggestedTransfer,
   onOpenExpenseModal,
+  onOpenVoiceModal,
   onDeleteExpense,
   onApplySuggestedCategory,
   activeTourStep,
@@ -173,6 +174,16 @@ export default function ExpensesTab({
             <button type="button" className="btn btn-primary" onClick={() => onOpenExpenseModal(null)}>
               <Plus style={{ width: '16px' }} /> Log Transaction
             </button>
+            {onOpenVoiceModal && (
+              <button
+                type="button"
+                id="btn-ledger-voice-add"
+                className="btn btn-secondary"
+                onClick={onOpenVoiceModal}
+              >
+                <Mic style={{ width: '15px' }} /> Voice Add
+              </button>
+            )}
 
             <select
               id="filter-transaction-type"

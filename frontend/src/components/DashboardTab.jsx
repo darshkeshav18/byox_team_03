@@ -1,12 +1,15 @@
 import React, { useRef, useState } from 'react';
 import {
+  Activity,
   AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
+  Bug,
   Eye,
   EyeOff,
   Info,
   Landmark,
+  Mic,
   PieChart,
   PiggyBank,
   Plus,
@@ -18,12 +21,14 @@ import {
   formatNumber,
   getCurrentMonthExpenses,
 } from '../lib/budgetMath.js';
+import { computeFinancialHealthScore } from '../lib/healthScore.js';
 import TourTooltip from './TourTooltip.jsx';
 
 export default function DashboardTab({
   profile,
   expenses,
   accounts = [],
+  subscriptions = [],
   selectedAccountId = 'all',
   onSelectAccount,
   onConfigureAccount,
@@ -34,6 +39,7 @@ export default function DashboardTab({
   onRefresh,
   onQuickAction,
   onViewAllTransactions,
+  onOpenBugReport,
   activeTourStep,
   onDismissTourStep,
 }) {
@@ -54,6 +60,7 @@ export default function DashboardTab({
     ? expenses.filter((x) => x.accountId === selectedAccount.id)
     : expenses;
   const summary = computeDashboardSummary(profile, visibleExpenses, null, accounts);
+  const health = computeFinancialHealthScore(profile, expenses, subscriptions, new Date(), accounts);
   const recentTxns = [...getCurrentMonthExpenses(visibleExpenses, null, accounts)]
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 5);
@@ -216,10 +223,20 @@ export default function DashboardTab({
             <button
               type="button"
               className="btn balance-btn"
-              style={{ width: '100%' }}
+              style={{ flex: 1 }}
               onClick={() => onQuickAction('income')}
             >
               <Plus style={{ width: '14px' }} /> Add Money
+            </button>
+            <button
+              type="button"
+              id="btn-dash-health-pill"
+              className="btn health-score-pill-btn"
+              onClick={() => onQuickAction('insights')}
+              title={`Financial Health Score: ${health.score}/100 · Weakest area: ${health.weakestFactor}`}
+            >
+              <Activity size={14} />
+              <span>Health {health.score}/100 ({health.grade})</span>
             </button>
           </div>
           <TourTooltip step={1} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
@@ -268,6 +285,15 @@ export default function DashboardTab({
               <Plus />
             </div>
             <span>Log Spend</span>
+          </div>
+          <div className="quick-action-card" id="btn-dash-voice-add" onClick={() => onQuickAction('voice')}>
+            <div
+              className="quick-action-icon"
+              style={{ background: 'rgba(99, 102, 241, 0.14)', color: 'var(--color-accent)' }}
+            >
+              <Mic />
+            </div>
+            <span>Voice Add</span>
           </div>
           <div className="quick-action-card" onClick={() => onQuickAction('subscription')}>
             <div
@@ -430,6 +456,21 @@ export default function DashboardTab({
           </div>
         </div>
       </div>
+
+      {onOpenBugReport && (
+        <div className="dashboard-footer-bar">
+          <span>Notice an issue or calculation mismatch?</span>
+          <button
+            type="button"
+            id="btn-dash-bug-report"
+            className="btn btn-secondary"
+            style={{ padding: '0.38rem 0.75rem', fontSize: '0.78rem' }}
+            onClick={onOpenBugReport}
+          >
+            <Bug size={14} /> Report a Bug
+          </button>
+        </div>
+      )}
     </div>
   );
 }

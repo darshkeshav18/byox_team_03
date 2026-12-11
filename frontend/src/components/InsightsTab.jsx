@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import Chart from 'chart.js/auto';
-import { ChefHat } from 'lucide-react';
+import { Activity, ChefHat } from 'lucide-react';
 import {
   computeMonthlySpent,
   computeMonthlySpentByCategory,
@@ -9,15 +9,29 @@ import {
   getFoodDeliveryStats,
   getMoMHistory,
 } from '../lib/budgetMath.js';
+import { computeFinancialHealthScore } from '../lib/healthScore.js';
 import TourTooltip from './TourTooltip.jsx';
 
-export default function InsightsTab({ profile, expenses, accounts = [], darkMode, activeTourStep, onDismissTourStep }) {
+export default function InsightsTab({
+  profile,
+  expenses,
+  accounts = [],
+  subscriptions = [],
+  darkMode,
+  activeTourStep,
+  onDismissTourStep,
+}) {
   const allocCanvasRef = useRef(null);
   const subcatCanvasRef = useRef(null);
   const momCanvasRef = useRef(null);
-  const chartsRef = useRef({ allocation: null, subcat: null, mom: null });
+  const healthCanvasRef = useRef(null);
+  const chartsRef = useRef({ allocation: null, subcat: null, mom: null, health: null });
 
   const foodStats = useMemo(() => getFoodDeliveryStats(expenses, null, accounts), [expenses, accounts]);
+  const healthData = useMemo(
+    () => (profile ? computeFinancialHealthScore(profile, expenses, subscriptions, new Date(), accounts) : null),
+    [profile, expenses, subscriptions, accounts],
+  );
 
   const spentByCategory = useMemo(() => computeMonthlySpentByCategory(expenses, null, accounts), [expenses, accounts]);
 
@@ -147,16 +161,99 @@ export default function InsightsTab({ profile, expenses, accounts = [], darkMode
       });
     }
 
+    if (healthCanvasRef.current && healthData) {
+      const accent = theme === 'dark' ? '#818cf8' : '#6366f1';
+      chartsRef.current.health = new Chart(healthCanvasRef.current.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: healthData.trend.map((t) => t.label),
+          datasets: [
+            {
+              label: 'Health Score',
+              data: healthData.trend.map((t) => t.score),
+              borderColor: accent,
+              backgroundColor: theme === 'dark' ? 'rgba(129, 140, 248, 0.16)' : 'rgba(99, 102, 241, 0.14)',
+              fill: true,
+              tension: 0.3,
+              pointRadius: 4,
+              pointBackgroundColor: accent,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: labelColor } },
+            y: { min: 0, max: 100, grid: { color: gridColor }, ticks: { color: labelColor } },
+          },
+        },
+      });
+    }
+
     return () => {
       Object.values(chartsRef.current).forEach((inst) => {
         if (inst) inst.destroy();
       });
-      chartsRef.current = { allocation: null, subcat: null, mom: null };
+      chartsRef.current = { allocation: null, subcat: null, mom: null, health: null };
     };
-  }, [profile, expenses, spentByCategory, darkMode]);
+  }, [profile, expenses, accounts, subscriptions, healthData, spentByCategory, darkMode]);
 
   return (
     <div id="tab-insights" className="tab-content active">
+      {healthData && (
+        <div id="insights-health-section" className="card health-insights-card" style={{ marginBottom: '1.25rem' }}>
+          <div className="health-insights-top">
+            <div>
+              <div className="health-title-row">
+                <Activity size={18} style={{ color: 'var(--color-accent)' }} />
+                <h3>Financial Health Score</h3>
+                <span className="health-grade-badge">{healthData.grade}</span>
+              </div>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginTop: '0.25rem' }}>
+                Weighted from savings rate (30%), budget compliance (25%), spend stability (15%), subscription load
+                (15%), and outlier control (15%). Transfers and excluded accounts are left out automatically.
+              </p>
+            </div>
+            <div className="health-big-score" id="insights-health-score">
+              <strong>{healthData.score}</strong>
+              <span>/ 100</span>
+              {healthData.deltaVsPrevious !== 0 && (
+                <small>
+                  {healthData.deltaVsPrevious > 0 ? `+${healthData.deltaVsPrevious}` : healthData.deltaVsPrevious} pts vs
+                  prior mo
+                </small>
+              )}
+            </div>
+          </div>
+
+          <div className="health-grid-split">
+            <div className="health-factors-list">
+              {healthData.factors.map((f) => (
+                <div key={f.key} className="health-factor-row">
+                  <div className="health-factor-meta">
+                    <span>
+                      {f.label} <small>({f.weight}%)</small>
+                    </span>
+                    <strong>{f.score}/100</strong>
+                  </div>
+                  <div className="health-factor-track">
+                    <div className="health-factor-fill" style={{ width: `${f.score}%` }} />
+                  </div>
+                  <span className="health-factor-detail">{f.detail}</span>
+                </div>
+              ))}
+            </div>
+            <div className="health-trend-box">
+              <h4>6-Month Score Trend</h4>
+              <div className="chart-container" style={{ height: '210px' }}>
+                <canvas ref={healthCanvasRef} id="chart-health-trend" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <div
         className="card widget-food"
         style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', marginBottom: '1.25rem' }}
