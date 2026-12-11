@@ -9,6 +9,7 @@ import pytest
 from backend.database import get_settings
 from backend.models import Transaction, User
 from backend.services.chat.llm import text_gemini
+from backend.services.chat.chat_logic import rupees
 from backend.services.chat.sql_sandbox import SqlRejected, execute_sql, validate_sql
 from backend.services.chat.usage import IST
 from backend.tests.test_chat_text_gemini import admin, chat, grant, mode_settings, model_result
@@ -106,18 +107,20 @@ def test_sixty_sql_execution_cases(ledger, bucket, direction, operation, wording
     if operation == "COUNT":
         expected = len(matching)
     elif not matching:
-        assert data["reply"].startswith("I found no matching data.")
+        assert data["reply"] == "I couldn’t find anything that matches."
         return
     else:
         expected = {"SUM": sum, "MIN": min, "MAX": max, "AVG": lambda xs: sum(xs) / len(xs)}[operation](matching)
-    assert float(data["reply"].removeprefix("The result is ").split(". Merchant")[0]) == expected
+    if operation == "COUNT":
+        assert data["reply"] == f"I found {expected} {'match' if expected == 1 else 'matches'}."
+    else:
+        assert data["reply"] == f"{'The average was' if operation == 'AVG' else 'I found'} {rupees(expected)}."
 
 
 def test_query_payload_and_owner_isolation(ledger, mode_settings, monkeypatch):
     client, _, owner, _ = ledger
     monkeypatch.setenv("CHAT_SKILLS_ENABLED", "true")
     monkeypatch.setenv("CHAT_SQL_ENABLED", "true")
-    monkeypatch.setenv("CHAT_SQL_DISCLOSURE_ENABLED", "true")
     get_settings.cache_clear()
     receipt = grant(client, owner, "synthetic")
     wire = []
@@ -139,11 +142,23 @@ def test_query_payload_and_owner_isolation(ledger, mode_settings, monkeypatch):
     result = response.json()
     assert result["toolsUsed"] == ["sql"]
     assert "₹1,119" in result["reply"]
-    assert result["sqlDisclosure"]["views"] == ["my_transactions"]
+    assert set(result) == {"reply", "toolsUsed"}
     assert len(wire) == 1
     assert all(value not in wire[0] for value in (
         "0123456789", receipt, "RAW_SMS_FIXTURE_SECRET", "Ignore Previous Instructions", "123456", "sammie_b",
     ))
+
+
+def test_grouped_analytics_stays_in_chat_text(ledger):
+    _, sessions, _, owner_id = ledger
+    query = (
+        "SELECT bucket AS internal_group, SUM(amount_inr) AS internal_sum "
+        "FROM my_transactions WHERE direction='debit' GROUP BY bucket ORDER BY internal_sum DESC LIMIT 2"
+    )
+    with sessions() as db:
+        result = execute_sql(db, owner_id, query, TODAY, monotonic() + 3)
+    assert result["reply"] == "Here’s what I found.\nWants came to ₹500.\nSavings came to ₹420.\nI’m showing 2 of 3 matches."
+    assert set(result) == {"reply", "toolsUsed", "_row_count"}
 
 
 @pytest.mark.parametrize("daily_cap,attempts", [("10", 2), ("1", 1)])

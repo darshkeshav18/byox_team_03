@@ -280,8 +280,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
                 or consent is None or consent.receipt != receipt):
             raise ApiError(403, "Confirm your access and consent before using the AI Assistant")
         try:
-            result = execute_sql(db, owner, decision.sql, today, deadline,
-                                 disclose=settings.chat_sql_disclosure_enabled)
+            result = execute_sql(db, owner, decision.sql, today, deadline)
         except SqlRejected as error:
             rejection = str(error)
             if deadline - monotonic() >= 1:

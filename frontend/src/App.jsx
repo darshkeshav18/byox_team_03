@@ -880,7 +880,7 @@ export default function App() {
           chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
         reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed,
           edit: result.edit, editContext: result.editContext, editReference: result.editReference,
-          transactions: result.transactions, sqlResult: result.sqlResult, sqlDisclosure: result.sqlDisclosure,
+          transactions: result.transactions,
           editLocal: result.editLocal, editApplied: result.editApplied };
       } else {
         reply = await sendChatMessage(trimmedText, baseHistory);

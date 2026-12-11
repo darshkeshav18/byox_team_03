@@ -12,7 +12,7 @@ For a disposable browser demo with an Ollama model already serving on loopback:
 OLLAMA_MODEL=qwen3:1.7b .venv/wsl/bin/python -m backend.chat_demo --hybrid-browser --port 8777
 ```
 
-Open `http://127.0.0.1:8777/`. Sign in with the synthetic credentials printed by the demo and accept its consent. Try “Which merchant had the highest debit total today?”, “Aaj ke debits mila ke kitne hue?”, “Where can I export to Excel?”, and a category edit with preview. A SQL result has a **How I got this** disclosure.
+Open `http://127.0.0.1:8777/`. Sign in with the synthetic credentials printed by the demo and accept its consent. The browser demo seeds 60 days of ordinary spending across several categories. Try “Break down my spending by category this month”, “Compare my food spending this month and last month”, and “Move my ₹320 Coffee Shop payment today from Wants to Needs.”
 
 To compare the same nine synthetic cases live, run each provider separately. Keep the Groq key in the private shell. The evaluator prints case numbers, results, call totals, and fixed failure categories.
 
@@ -38,7 +38,7 @@ The existing skill and local paths remain available. Set `CHAT_SQL_ENABLED=true`
 3. SQLGlot parses the PostgreSQL dialect. The server validates the tree and produces SQLite SQL from it. The parser is pinned and ships as a pure-Python wheel, approximately 800 KB compressed in this version. Cold-start impact on Vercel remains unmeasured. [SQLGlot package](https://pypi.org/project/sqlglot/30.26.0/)
 4. A trusted SQLAlchemy query binds the authenticated user to each source query. The application copies only approved fields into a new, private in-memory SQLite connection for that request. The model's SQL executes on that connection. The application database and its credentials are outside the SQL execution connection. PostgreSQL is used as a source in production and SQLite as a source in local tests.
 5. The snapshot connection enables query-only mode and a SQLite authorizer. The authorizer allows only selects, reads of the requested virtual tables and approved functions. It denies catalog reads, attaching other databases, extension loading and writes. The connection is closed after every request. This design uses neither PostgreSQL session variables nor temporary objects on a pooled production connection.
-6. The server renders a scalar, an empty result or a table with at most 20 rows and a match count. INR amounts use Indian digit grouping. Only allowlisted synthetic users can see the SQL disclosure when `CHAT_SQL_DISCLOSURE_ENABLED=true`. Model outputs and synthetic rows are absent from application logs.
+6. The server writes a conversational answer from the typed result. Grouped results use short sentences, amounts use Indian digit grouping, and the answer notes when only part of the result is shown. The chat response includes only the rendered answer and its source label. Model outputs and result rows are absent from application logs.
 
 ## Virtual schemas
 
@@ -60,7 +60,7 @@ No view exposes raw bank messages, account identifiers, row IDs, credentials, au
 
 ## Rollout and verification
 
-No production database role, grants, URL, or Alembic migration is needed. The Alembic head stays `0006_chat_category_edit`. Keep the flag off for a normal deployment. For the synthetic demo, retain the existing Gemini and consent settings and add `CHAT_SQL_ENABLED=true`. Set `GEMINI_SQL_MODEL=gemini-3.5-flash-lite` or omit it to use the configured chat model. Optionally enable `CHAT_SQL_DISCLOSURE_ENABLED=true`. Keep public chat disabled.
+No production database role, grants, URL, or Alembic migration is needed. The Alembic head stays `0006_chat_category_edit`. Keep the flag off for a normal deployment. For the synthetic demo, retain the existing Gemini and consent settings and add `CHAT_SQL_ENABLED=true`. Set `GEMINI_SQL_MODEL=gemini-3.5-flash-lite` or omit it to use the configured chat model. Keep public chat disabled.
 
 Run the full suite with disposable SQLite and report pytest skips explicitly. For the optional Postgres source integration, provision an empty disposable database named `moneywise_sql_test` and enter its URL privately in a local shell. The test uses a temporary table, rolls back, and needs no migrations. Delete the disposable database after testing.
 

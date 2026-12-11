@@ -8,6 +8,30 @@ from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
 
 
+def _browser_expenses(today):
+    """Two months of varied synthetic spending with ordinary merchant labels."""
+    merchants = (
+        ("Coffee Shop", "Wants", "Dining Out", 145),
+        ("Taxi", "Needs", "Transport", 320),
+        ("Grocery Store", "Needs", "Groceries", 1_080),
+        ("Pharmacy", "Needs", "Medical", 475),
+        ("Bookshop", "Wants", "Shopping", 640),
+        ("Bakery", "Wants", "Dining Out", 235),
+        ("Electricity", "Needs", "Utilities", 1_280),
+        ("Food Delivery", "Wants", "Food Delivery", 460),
+        ("Bus Pass", "Needs", "Transport", 550),
+        ("Cinema", "Wants", "Entertainment", 380),
+    )
+    for index, days_ago in enumerate(range(1, 61)):
+        merchant, bucket, category, base = merchants[(index + index // 10) % len(merchants)]
+        amount = base + (index * 37 % 185)
+        yield {
+            "external_id": f"demo-history-{index}", "amount": amount, "txn_type": "debit",
+            "bucket": bucket, "category": category, "txn_date": (today - timedelta(days=days_ago)).isoformat(),
+            "note": f"Merchant: {merchant}", "source_type": "web",
+        }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
@@ -69,7 +93,7 @@ def main() -> None:
         if hybrid:
             os.environ.update({
                 "CHAT_SQL_ENABLED": "true", "CHAT_SKILLS_ENABLED": "true",
-                "CHAT_SQL_DISCLOSURE_ENABLED": "true", "CHAT_EDIT_ENABLED": "true",
+                "CHAT_EDIT_ENABLED": "true",
                 "GROQ_API_KEY": groq_key,
             })
             if args.evaluate_hybrid == "groq":
@@ -104,7 +128,7 @@ def main() -> None:
                 Transaction(
                     external_id=entry_id, amount=amount, txn_type="debit", bucket="Wants",
                     category="Dining Out", txn_date=day.isoformat(),
-                    note="Merchant: Example Cafe", source_type="web",
+                    note=f"Merchant: {'Coffee Shop' if args.hybrid_browser else 'Example Cafe'}", source_type="web",
                 )
                 for entry_id, amount, day in (
                     ("demo-cafe-a", 320, today),
@@ -112,6 +136,8 @@ def main() -> None:
                     ("demo-cafe-last", 300, month_offset(today, -1)),
                 )
             ]
+            if args.hybrid_browser:
+                account.transactions.extend(Transaction(**item) for item in _browser_expenses(today))
             if args.understanding_demo:
                 yesterday = (today - timedelta(days=1)).isoformat()
                 account.transactions.extend(
@@ -122,11 +148,11 @@ def main() -> None:
                 )
             account.subscriptions = [
                 Subscription(
-                    external_id="demo-stream", name="Example Streaming", cost=199,
+                    external_id="demo-stream", name="Streaming Service" if args.hybrid_browser else "Example Streaming", cost=199,
                     billing_date=12, last_used_date=(today - timedelta(days=45)).isoformat(),
                 ),
                 Subscription(
-                    external_id="demo-music", name="Example Music", cost=119,
+                    external_id="demo-music", name="Music Subscription" if args.hybrid_browser else "Example Music", cost=119,
                     billing_date=19, last_used_date=(today - timedelta(days=1)).isoformat(),
                 ),
             ]

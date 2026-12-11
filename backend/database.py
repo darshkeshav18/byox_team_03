@@ -73,7 +73,6 @@ class Settings(BaseSettings):
     chat_edit_enabled: bool = False
     chat_skills_enabled: bool = True
     chat_sql_enabled: bool = False
-    chat_sql_disclosure_enabled: bool = False
     gemini_sql_model: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"] | None = None
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "openai/gpt-oss-20b"

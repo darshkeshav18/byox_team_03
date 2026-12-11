@@ -88,7 +88,9 @@ def demo_reply(
         r"which categor(?:y|ies).{0,30}(?:most|highest)",
         question,
     ))
-    if top_category or re.search(
+    category_breakdown = bool(re.search(r"\b(?:breakdown|break down|split|group|by category|by categories)\b", question)
+                              and re.search(r"\b(?:categor(?:y|ies)|spending|expenses)\b", question))
+    if top_category or category_breakdown or re.search(
         r"\b(?:spend|spent|spending|expenses?|outflows?|kharcha|compare|save more on food|"
         r"where (?:did|has) my money (?:go|gone)|how much did .+ cost me)\b", question,
     ):
@@ -133,7 +135,7 @@ def demo_reply(
         if merchant:
             return tool("merchant_spending", merchant=merchant, start=start, end=end, compare=compare)
         return tool("spending", start=start, end=end, compare=compare,
-                    top=top_category,
+                    top=top_category, breakdown=category_breakdown,
                     food=food, category=category_match, recipe=bool(re.search(r"cook|recipe", question)),
                     food_tip="save more on food" in question)
     if question.strip(" !.?") in {"hi", "hello", "thanks", "thank you"}:

@@ -22,10 +22,10 @@ CASES = (
 )
 
 SQL_CASES = (
-    ("Which shop had the largest purchase total today? Show the shop name and sum.", "sql", ("Showing 1 of 1",)),
-    ("Show a breakdown of the number of today's expenses by category.", "sql", ("Showing 1 of 1",)),
-    ("How many outgoing payments did I make today, across all buckets?", "sql", ("The result is 2.",)),
-    ("Aaj mere inflows kitne the? Count them.", "sql", ("The result is 0.",)),
+    ("Which shop had the largest purchase total today? Show the shop name and sum.", "sql", ("example cafe", "₹500")),
+    ("Show a breakdown of the number of today's expenses by category.", "sql", ("Dining Out", "2 matches")),
+    ("How many outgoing payments did I make today, across all buckets?", "sql", ("2 matches",)),
+    ("Aaj mere inflows kitne the? Count them.", "sql", ("0 matches",)),
     ("Show my recurring payments", "subscriptions", ("₹318",)),
     ("Am I on track this month?", "budget", ("Wants:",)),
 )

@@ -131,7 +131,7 @@ def _snapshot_rows(db, owner, view, today):
             yield row.income, row.needs_split, row.wants_split, row.savings_split
 
 
-def execute_sql(db, owner, raw, today, deadline, *, disclose=False):
+def execute_sql(db, owner, raw, today, deadline):
     query, views = validate_sql(raw)
     sql = query.sql(dialect="sqlite")
     connection = sqlite3.connect(":memory:")
@@ -170,32 +170,81 @@ def execute_sql(db, owner, raw, today, deadline, *, disclose=False):
         raise SqlRejected("execution_failed") from None
     finally:
         connection.close()
-    return render_sql(columns, rows, views, sql if disclose else None, total=total)
+    fields = [_answer_field(item.unalias()) for item in query.expressions]
+    if len(fields) != len(columns):
+        # A wildcard expands to the curated snapshot's fields. Use their server-known names.
+        fields = [_answer_field(exp.column(name)) for name in columns]
+    merchant = any(column.name == "merchant_label" for column in query.find_all(exp.Column))
+    return {
+        "reply": render_sql(fields, rows, total=total, merchant=merchant),
+        "toolsUsed": ["sql"], "_row_count": len(rows),
+    }
 
 
-def render_sql(columns, rows, views, disclosure, *, total=None):
-    def display(column, value):
-        if value is None:
-            return "—"
-        money = re.search(r"\b(?:amount_inr|cost_inr|target_inr|base_income_inr)\b|_inr$", column)
-        if isinstance(value, (float, int)) and not isfinite(value):
-            return "—"
-        if money and isinstance(value, (float, int)):
-            return rupees(value)
-        return str(value)[:100]
+MONEY_FIELDS = {"amount_inr", "cost_inr", "target_inr", "base_income_inr"}
+DATE_FIELDS = {"txn_date", "txn_month", "txn_week_start", "created_date", "last_used_date"}
+LABEL_FIELDS = {"merchant_label", "bucket", "category", "direction", "name"}
 
-    result = [[display(column, value) for column, value in zip(columns, row, strict=True)] for row in rows]
-    if not result or result == [["—"]]:
-        reply = "I found no matching data."
-    elif len(result) == 1 and len(columns) == 1 and total in (None, 1):
-        reply = f"The result is {result[0][0]}."
+
+def _answer_field(expression):
+    if isinstance(expression, exp.Count):
+        return "count"
+    if any(column.name in MONEY_FIELDS for column in expression.find_all(exp.Column)):
+        if isinstance(expression, exp.Avg):
+            return "average_inr"
+        return "inr"
+    if isinstance(expression, exp.Column):
+        if expression.name in DATE_FIELDS:
+            return "date"
+        if expression.name in LABEL_FIELDS:
+            return "label"
+    return "value"
+
+
+def _spoken_value(field, value):
+    if value is None or isinstance(value, (float, int)) and not isfinite(value):
+        return None
+    if field in {"inr", "average_inr"} and isinstance(value, (float, int)):
+        return rupees(value)
+    if field == "count" and isinstance(value, int):
+        return f"{value:,} {'match' if value == 1 else 'matches'}"
+    if field == "date" and isinstance(value, str):
+        try:
+            if len(value) == 7:
+                return date.fromisoformat(value + "-01").strftime("%B %Y")
+            return date.fromisoformat(value).strftime("%d %b %Y").lstrip("0")
+        except ValueError:
+            pass
+    if value in ("debit", "credit"):
+        return {"debit": "Money out", "credit": "Money in"}[value]
+    return safe_label(value)
+
+
+def render_sql(fields, rows, *, total, merchant=False):
+    if not rows or all(value is None for row in rows for value in row):
+        reply = "I couldn’t find anything that matches."
+    elif len(rows) == 1 and len(fields) == 1 and total == 1:
+        value = _spoken_value(fields[0], rows[0][0])
+        lead = {"average_inr": "The average was", "count": "I found"}.get(fields[0], "I found")
+        reply = f"{lead} {value}." if value else "I couldn’t find a usable value."
     else:
-        reply = f"Showing {len(result)} of {len(result) if total is None else total} rows."
-    if "my_transactions" in views:
-        reply += " Merchant coverage may be partial."
-    response = {"reply": reply, "toolsUsed": ["sql"], "_row_count": len(rows)}
-    if result and (len(result) > 1 or len(columns) > 1 or total not in (None, 1)):
-        response["sqlResult"] = {"columns": columns, "rows": result}
-    if disclosure:
-        response["sqlDisclosure"] = {"query": disclosure, "views": views}
-    return response
+        lines = []
+        for row in rows:
+            values = [_spoken_value(field, value) for field, value in zip(fields, row, strict=True)]
+            if len(fields) == 2 and fields[0] in {"label", "date"} and all(values):
+                phrase = {"inr": "came to", "average_inr": "averaged", "count": "had"}.get(fields[1])
+                if phrase:
+                    lines.append(f"{values[0]} {phrase} {values[1]}.")
+                    continue
+            present = [value for value in values if value]
+            if present:
+                lines.append(" — ".join(present) + ".")
+        if not lines:
+            reply = "I couldn’t find anything that matches."
+        else:
+            reply = "Here’s what I found.\n" + "\n".join(lines)
+            if len(rows) < total:
+                reply += f"\nI’m showing {len(rows)} of {total} matches."
+    if merchant:
+        reply += "\nSome transactions may be missing a merchant name."
+    return reply

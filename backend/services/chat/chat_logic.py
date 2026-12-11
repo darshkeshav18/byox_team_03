@@ -74,10 +74,19 @@ def spending_answer(data, today, args):
         delta = round(result["total"] - previous["total"], 2)
         change = f"{delta / previous['total']:+.0%}" if previous["total"] else "percentage unavailable because the earlier total was zero"
         return f"{dates}: {rupees(result['total'])}. {earlier}: {rupees(previous['total'])}. Change: {rupees(delta)} ({change})."
-    if args.get("top") and result["ranking"]:
+    if (args.get("top") or args.get("breakdown")) and result["ranking"]:
         ranking = Counter()
         for category, amount in result["ranking"]:
             ranking["Food" if category in FOOD else category] += amount
+        if args.get("breakdown"):
+            categories = ", ".join(
+                f"{safe_label(label)} {rupees(amount)}"
+                for label, amount in ranking.most_common(5)
+            )
+            remainder = sum(amount for _, amount in ranking.most_common()[5:])
+            if remainder:
+                categories += f", and {rupees(remainder)} across other categories"
+            return f"You spent {rupees(result['total'])} from {dates}. Your biggest categories were {categories}."
         label, amount = ranking.most_common(1)[0]
         return f"Your biggest spending category for {dates} was {safe_label(label)} at {rupees(amount)}."
     note = f" {rupees(result['uncategorized'])} was uncategorized, so category totals may be incomplete." if result["uncategorized"] else ""
