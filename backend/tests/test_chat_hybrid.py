@@ -69,6 +69,7 @@ def test_same_variations_through_both_transports(ledger, monkeypatch, hosted, qu
     try:
         result = chat(client, owner, receipt, question).json()
         assert result["toolsUsed"] == ["sql"]
+        assert result["sqlProvider"] == ("groq" if hosted else "ollama")
         assert "₹1,119" in result["reply"]
         assert len(calls) == 1
         assert ("api.groq.com" in calls[0]) == hosted
@@ -98,6 +99,7 @@ def test_failover_order_and_local_fallback(ledger, monkeypatch, hosted, failure)
     try:
         result = chat(client, owner, receipt, "How much did I spend today?").json()
         assert result["toolsUsed"] == (["spending"] if failure == "both_down" else ["sql"])
+        assert result.get("sqlProvider") == (None if failure == "both_down" else "ollama" if hosted else "groq")
         assert len(calls) == 2
         assert [("api.groq.com" in url) for url in calls] == [hosted, not hosted]
     finally:

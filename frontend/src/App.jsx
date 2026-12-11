@@ -878,7 +878,7 @@ export default function App() {
         }));
         const result = await requestChat(token, redactChatText(trimmedText).slice(0, 500), conversation,
           chatConsentReceipt, { previousEdit, editContext: last?.editContext, editReference: last?.editReference });
-        reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed,
+        reply = { role: 'assistant', content: result.reply, toolsUsed: result.toolsUsed, sqlProvider: result.sqlProvider,
           edit: result.edit, editContext: result.editContext, editReference: result.editReference,
           transactions: result.transactions,
           editLocal: result.editLocal, editApplied: result.editApplied };

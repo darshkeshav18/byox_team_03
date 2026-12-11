@@ -293,7 +293,7 @@ def _sql_or_skill(db, user, receipt, message, history, today, deadline, settings
         logger.info("chat_sql route=sql validation=accepted latency_ms=%d attempts=%d rows=%d",
                     int((monotonic() - started) * 1000), attempt + 1,
                     result.pop("_row_count"))
-        return None, result
+        return None, {**result, "sqlProvider": provider}
     logger.info("chat_sql route=local validation=rejected reason=%s latency_ms=%d", rejection,
                 int((monotonic() - started) * 1000))
     return None, None

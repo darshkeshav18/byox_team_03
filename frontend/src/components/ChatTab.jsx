@@ -10,6 +10,7 @@ import {
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
 const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Your ledger' };
+const SQL_PROVIDER_LABELS = { ollama: 'Ollama', groq: 'Groq', gemini: 'Gemini' };
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
@@ -210,7 +211,12 @@ export default function ChatTab({
                       </ul>
                     )}
                     {!!msg.toolsUsed?.length && (
-                      <div><small>Based on {msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}</small></div>
+                      <div><small>{msg.toolsUsed.includes('sql')
+                        ? ['Based on your ledger', 'SQL verified by MoneyWise',
+                          SQL_PROVIDER_LABELS[msg.sqlProvider] && `Query proposed by ${SQL_PROVIDER_LABELS[msg.sqlProvider]}`]
+                          .filter(Boolean).join(' · ')
+                        : `Based on ${msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}`}
+                      </small></div>
                     )}
                   </div>
                 </div>
