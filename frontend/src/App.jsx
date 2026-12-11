@@ -574,7 +574,7 @@ export default function App() {
       if (!user?.isGuest && (!current || current.rowVersion !== original?.rowVersion)) {
         showToast('Your ledger has changed. Please refresh and try again.', 'warning');
         setExpenseModalState({ open: false, item: null });
-        return;
+        return false;
       }
       savedTxn = { ...payload };
       nextExpenses = expenses.map((x) => (x.id === payload.id ? { ...x, ...savedTxn } : x));
@@ -583,8 +583,9 @@ export default function App() {
       nextExpenses = [...expenses, savedTxn];
     }
     setExpenseModalState({ open: false, item: null });
-    if (!await commitFinanceData({ nextExpenses, addedTxn: savedTxn })) return;
+    if (!await commitFinanceData({ nextExpenses, addedTxn: savedTxn })) return false;
     showToast(payload.id ? 'Transaction updated successfully' : 'Transaction logged successfully', 'success');
+    return true;
   };
 
   const handleDeleteExpense = async (id) => {

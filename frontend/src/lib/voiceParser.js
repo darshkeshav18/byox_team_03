@@ -18,8 +18,85 @@ const KEYWORD_RULES = [
 ];
 
 const CREDIT_HINTS = /\b(received|credited|salary|bonus|refund|cashback|earned|income)\b/i;
-const FILLER_PREFIX_RE = /^(?:i\s+)?(?:spent|paid|logged|add(?:ed)?|received|credited|earned|invested|put)\s+/i;
+const FILLER_PREFIX_RE = /^(?:i\s+)?(?:spent|paid|logged|add(?:ed)?|received|credited|earned|invested|put|buy|bought)\s+/i;
 const CURRENCY_TOKEN_RE = /(?:rs\.?|inr|₹|rupees?)/gi;
+
+const WORD_NUM_UNITS = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const WORD_NUM_SCALES = { hundred: 100, thousand: 1000, lakh: 100000, lacs: 100000 };
+
+function localIsoDate(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function shiftIsoDate(isoStr, offsetDays) {
+  const parts = String(isoStr || '').slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return localIsoDate(offsetDays);
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + offsetDays));
+  return d.toISOString().slice(0, 10);
+}
+
+function wordsToAmount(text) {
+  const tokens = String(text || '')
+    .toLowerCase()
+    .replace(/-/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let bestMatch = null;
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i].replace(/[^a-z]/g, '');
+    if (WORD_NUM_UNITS[t] !== undefined || WORD_NUM_SCALES[t] !== undefined) {
+      let total = 0;
+      let current = 0;
+      let matchedTokens = [];
+      let j = i;
+      while (j < tokens.length) {
+        const w = tokens[j].replace(/[^a-z]/g, '');
+        if (w === 'and' && matchedTokens.length > 0) {
+          matchedTokens.push(tokens[j]);
+          j += 1;
+          continue;
+        }
+        if (WORD_NUM_UNITS[w] !== undefined) {
+          current += WORD_NUM_UNITS[w];
+          matchedTokens.push(tokens[j]);
+          j += 1;
+        } else if (WORD_NUM_SCALES[w] !== undefined) {
+          const scale = WORD_NUM_SCALES[w];
+          current = (current || 1) * scale;
+          if (scale >= 1000) {
+            total += current;
+            current = 0;
+          }
+          matchedTokens.push(tokens[j]);
+          j += 1;
+        } else {
+          break;
+        }
+      }
+      const value = total + current;
+      if (value > 0) {
+        bestMatch = { value, phrase: matchedTokens.join(' ') };
+        break;
+      }
+      i = j;
+    } else {
+      i += 1;
+    }
+  }
+  return bestMatch;
+}
 
 export function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined') return null;
@@ -32,21 +109,35 @@ export function isSpeechRecognitionSupported() {
 
 /**
  * Parse natural-language voice or typed expense commands such as:
- * "spent 250 on lunch", "paid ₹450 for groceries via UPI", "received 5000 salary".
+ * "spent 250 on lunch", "spent two hundred fifty on coffee yesterday",
+ * "paid ₹450 for groceries via UPI", "received 5000 salary".
  */
-export function parseVoiceExpense(rawTranscript, todayStr = new Date().toISOString().split('T')[0]) {
+export function parseVoiceExpense(rawTranscript, todayStr = localIsoDate(0)) {
   const cleaned = String(rawTranscript || '').replace(/\s+/g, ' ').trim();
   if (!cleaned) {
     return { ok: false, error: 'Say or enter a phrase like "spent 250 on lunch".' };
   }
 
+  let amount = null;
+  let matchedAmountToken = '';
+
   const numMatch = cleaned.match(/(?:₹|rs\.?|inr)?\s*(-?\d+(?:,\d+)*(?:\.\d{1,2})?)/i);
-  if (!numMatch) {
+  if (numMatch) {
+    amount = Number(numMatch[1].replace(/,/g, ''));
+    matchedAmountToken = numMatch[0];
+  } else {
+    const wordAmount = wordsToAmount(cleaned);
+    if (wordAmount) {
+      amount = wordAmount.value;
+      matchedAmountToken = wordAmount.phrase;
+    }
+  }
+
+  if (amount === null || !Number.isFinite(amount)) {
     return { ok: false, error: 'Could not detect an amount. Try "spent 250 on lunch".' };
   }
 
-  const numericValue = Number(numMatch[1].replace(/,/g, ''));
-  if (!Number.isFinite(numericValue) || numericValue <= 0) {
+  if (amount <= 0) {
     return { ok: false, error: 'Amount must be greater than zero.' };
   }
 
@@ -69,10 +160,13 @@ export function parseVoiceExpense(rawTranscript, todayStr = new Date().toISOStri
     }
   }
 
+  const resolvedDate = /\byesterday\b/i.test(low) ? shiftIsoDate(todayStr, -1) : todayStr;
+
   let noteText = cleaned
     .replace(FILLER_PREFIX_RE, '')
-    .replace(numMatch[0], ' ')
+    .replace(new RegExp(matchedAmountToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ')
     .replace(CURRENCY_TOKEN_RE, ' ')
+    .replace(/\b(?:yesterday|today)\b/gi, ' ')
     .replace(/\b(?:on|for|at|to|in|from)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -87,12 +181,12 @@ export function parseVoiceExpense(rawTranscript, todayStr = new Date().toISOStri
     ok: true,
     transcript: cleaned,
     expense: {
-      amount: Math.round(numericValue * 100) / 100,
+      amount: Math.round(amount * 100) / 100,
       type: isCredit ? 'credit' : 'debit',
       kind: isCredit ? 'income' : 'expense',
       bucket,
       category,
-      date: todayStr,
+      date: resolvedDate,
       note: noteText.slice(0, 120),
       isRecurring: false,
       isInvestment,

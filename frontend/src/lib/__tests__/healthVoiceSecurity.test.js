@@ -123,6 +123,15 @@ describe('Voice Quick-Add Parser', () => {
       category: 'Mutual Funds',
       isInvestment: true,
     });
+
+    const wordsYesterday = parseVoiceExpense('spent two hundred fifty on coffee yesterday', '2026-12-10');
+    expect(wordsYesterday.ok).toBe(true);
+    expect(wordsYesterday.expense).toMatchObject({
+      amount: 250,
+      bucket: 'Wants',
+      category: 'Dining Out',
+      date: '2026-12-09',
+    });
   });
 
   it('rejects empty transcripts, missing numbers, or negative/zero amounts', () => {

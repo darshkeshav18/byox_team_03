@@ -3,6 +3,30 @@ import { Check, Mic, MicOff, Sparkles, X } from 'lucide-react';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getSpeechRecognitionCtor, parseVoiceExpense } from '../lib/voiceParser.js';
 
+const SAMPLE_PHRASES = [
+  'spent 250 on lunch',
+  'paid 450 for groceries',
+  'invested 3000 in mutual funds',
+];
+
+function describeSpeechError(code) {
+  switch (code) {
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Microphone access was blocked. Allow mic access in your browser address bar, or type your phrase below.';
+    case 'audio-capture':
+      return 'No working microphone was detected. Connect a mic or type your phrase below.';
+    case 'no-speech':
+      return 'No speech detected. Tap "Tap to Speak" again and speak right away, or type below.';
+    case 'network':
+      return 'Browser cloud speech recognition is unavailable or blocked here (common in Brave/offline browsers). Use Chrome/Edge online or type/tap a phrase below.';
+    case 'aborted':
+      return '';
+    default:
+      return 'Could not capture speech cleanly. Try again or type below.';
+  }
+}
+
 export default function VoiceQuickAddModal({
   isOpen,
   accounts = [],
@@ -12,6 +36,7 @@ export default function VoiceQuickAddModal({
 }) {
   const [transcript, setTranscript] = useState('');
   const [listening, setListening] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [parseError, setParseError] = useState('');
   const [draft, setDraft] = useState(null);
   const recognitionRef = useRef(null);
@@ -22,13 +47,14 @@ export default function VoiceQuickAddModal({
     if (!isOpen) {
       if (recognitionRef.current) {
         try {
-          recognitionRef.current.stop();
+          recognitionRef.current.abort();
         } catch {
           // Ignore stop errors when already closed
         }
         recognitionRef.current = null;
       }
       setListening(false);
+      setSaving(false);
       setTranscript('');
       setParseError('');
       setDraft(null);
@@ -37,30 +63,47 @@ export default function VoiceQuickAddModal({
 
   if (!isOpen) return null;
 
-  const applyParsedText = (text) => {
-    const res = parseVoiceExpense(text);
-    if (!res.ok) {
-      setParseError(res.error);
+  const applyParsedText = (text, { silentError = false } = {}) => {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) {
       setDraft(null);
-      return;
+      setParseError(silentError ? '' : 'Say or enter a phrase like "spent 250 on lunch".');
+      return false;
+    }
+    const res = parseVoiceExpense(trimmed);
+    if (!res.ok) {
+      setDraft(null);
+      if (!silentError) setParseError(res.error);
+      return false;
     }
     const defaultAcct =
       activeAccounts.find((a) => a.includeInBudget !== false) || activeAccounts[0] || null;
     setParseError('');
-    setDraft({
+    setDraft((prev) => ({
       ...res.expense,
-      accountId: defaultAcct ? defaultAcct.id : '',
-    });
+      accountId: prev?.accountId !== undefined ? prev.accountId : defaultAcct ? defaultAcct.id : '',
+    }));
+    return true;
+  };
+
+  const handleTranscriptChange = (val) => {
+    setTranscript(val);
+    setParseError('');
+    applyParsedText(val, { silentError: true });
   };
 
   const handleToggleSpeech = () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setParseError('Browser speech recognition is unavailable here. Type your phrase below.');
+      setParseError('Browser speech recognition is unavailable in this browser. Type your phrase or tap a sample below.');
       return;
     }
     if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop race
+      }
       setListening(false);
       return;
     }
@@ -68,25 +111,33 @@ export default function VoiceQuickAddModal({
     try {
       const rec = new Ctor();
       rec.lang = 'en-IN';
-      rec.interimResults = false;
+      rec.continuous = false;
+      rec.interimResults = true;
       rec.maxAlternatives = 1;
+
       rec.onresult = (event) => {
-        const spoken = event?.results?.[0]?.[0]?.transcript || '';
-        setTranscript(spoken);
-        applyParsedText(spoken);
-        setListening(false);
+        let combined = '';
+        let hasFinal = false;
+        for (let i = 0; i < (event?.results?.length || 0); i += 1) {
+          const item = event.results[i];
+          combined += item?.[0]?.transcript || '';
+          if (item?.isFinal) hasFinal = true;
+        }
+        const spoken = combined.trim();
+        if (spoken) {
+          setTranscript(spoken);
+          applyParsedText(spoken, { silentError: !hasFinal });
+        }
       };
       rec.onerror = (event) => {
         setListening(false);
-        const code = event?.error || 'unknown';
-        setParseError(
-          code === 'not-allowed'
-            ? 'Microphone permission was declined. Type your phrase below instead.'
-            : 'Could not capture speech cleanly. Try again or type below.',
-        );
+        recognitionRef.current = null;
+        const msg = describeSpeechError(event?.error || 'unknown');
+        if (msg) setParseError(msg);
       };
       rec.onend = () => {
         setListening(false);
+        recognitionRef.current = null;
       };
       recognitionRef.current = rec;
       setParseError('');
@@ -94,19 +145,28 @@ export default function VoiceQuickAddModal({
       rec.start();
     } catch {
       setListening(false);
-      setParseError('Speech recognition failed to start. Use the text input below.');
+      recognitionRef.current = null;
+      setParseError('Speech recognition failed to start. Check microphone permissions or type below.');
     }
   };
 
   const handleConfirmSave = async (e) => {
     e.preventDefault();
-    if (!draft || !(Number(draft.amount) > 0)) return;
-    await onSaveExpense?.({
-      ...draft,
-      accountId: draft.accountId || undefined,
-    });
-    onShowToast?.(`Voice added: ₹${draft.amount} (${draft.category})`, 'success');
-    onClose();
+    if (saving || !draft || !(Number(draft.amount) > 0)) return;
+    setSaving(true);
+    try {
+      const saved = await onSaveExpense?.({
+        ...draft,
+        accountId: draft.accountId || undefined,
+      });
+      if (saved !== false) {
+        onClose();
+      }
+    } catch (err) {
+      onShowToast?.(err?.message || 'Could not save voice transaction', 'danger');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const bucketOptions = DEFAULT_CATEGORIES_MAPPING[draft?.bucket] || DEFAULT_CATEGORIES_MAPPING.Wants;
@@ -124,9 +184,9 @@ export default function VoiceQuickAddModal({
           </button>
         </div>
 
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '1rem' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '0.85rem' }}>
           Speak or type a natural phrase such as <strong>&quot;spent 250 on lunch&quot;</strong> or{' '}
-          <strong>&quot;paid 450 for groceries&quot;</strong>.
+          <strong>&quot;paid 450 for groceries yesterday&quot;</strong>. Preview updates automatically.
         </p>
 
         <div className="voice-mic-row">
@@ -140,7 +200,7 @@ export default function VoiceQuickAddModal({
             <span>{listening ? 'Stop Listening' : supported ? 'Tap to Speak' : 'Speech Unavailable'}</span>
           </button>
           <span className="voice-status-text">
-            {listening ? 'Listening (en-IN)…' : supported ? 'Web Speech API ready' : 'Using text fallback'}
+            {listening ? 'Listening now (en-IN)… speak clearly' : supported ? 'Web Speech API ready' : 'Using text fallback'}
           </span>
         </div>
 
@@ -152,11 +212,11 @@ export default function VoiceQuickAddModal({
               type="text"
               placeholder='e.g. "spent 250 on lunch"'
               value={transcript}
-              onChange={(e) => {
-                setTranscript(e.target.value);
-                if (!e.target.value.trim()) {
-                  setDraft(null);
-                  setParseError('');
+              onChange={(e) => handleTranscriptChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyParsedText(transcript, { silentError: false });
                 }
               }}
             />
@@ -164,10 +224,22 @@ export default function VoiceQuickAddModal({
               type="button"
               id="btn-voice-parse"
               className="btn btn-secondary"
-              onClick={() => applyParsedText(transcript)}
+              onClick={() => applyParsedText(transcript, { silentError: false })}
             >
               Parse
             </button>
+          </div>
+          <div className="voice-samples-row">
+            {SAMPLE_PHRASES.map((phrase) => (
+              <button
+                key={phrase}
+                type="button"
+                className="voice-sample-chip"
+                onClick={() => handleTranscriptChange(phrase)}
+              >
+                {phrase}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -229,6 +301,16 @@ export default function VoiceQuickAddModal({
                 </select>
               </div>
               <div className="input-group">
+                <label htmlFor="voice-date">Date</label>
+                <input
+                  id="voice-date"
+                  type="date"
+                  required
+                  value={draft.date}
+                  onChange={(e) => setDraft((p) => ({ ...p, date: e.target.value }))}
+                />
+              </div>
+              <div className="input-group" style={{ gridColumn: activeAccounts.length > 0 ? 'auto' : '1 / -1' }}>
                 <label htmlFor="voice-note">Note</label>
                 <input
                   id="voice-note"
@@ -239,7 +321,7 @@ export default function VoiceQuickAddModal({
                 />
               </div>
               {activeAccounts.length > 0 && (
-                <div className="input-group" style={{ gridColumn: '1 / -1' }}>
+                <div className="input-group">
                   <label htmlFor="voice-account">Account</label>
                   <select
                     id="voice-account"
@@ -258,11 +340,11 @@ export default function VoiceQuickAddModal({
               )}
             </div>
             <div className="modal-actions" style={{ marginTop: '0.9rem' }}>
-              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose}>
+              <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={onClose} disabled={saving}>
                 Cancel
               </button>
-              <button type="submit" id="btn-voice-save" className="btn btn-primary" style={{ flex: 1.4 }}>
-                <Check size={16} /> Save Transaction
+              <button type="submit" id="btn-voice-save" className="btn btn-primary" style={{ flex: 1.4 }} disabled={saving}>
+                <Check size={16} /> {saving ? 'Saving…' : 'Save Transaction'}
               </button>
             </div>
           </form>
