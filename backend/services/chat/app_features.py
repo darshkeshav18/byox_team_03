@@ -10,6 +10,20 @@ from backend.services.health_score import compute_financial_health_score
 
 
 def feature_intent(question):
+    if re.search(r"\b(?:light mode|dark mode|theme)\b", question):
+        return "theme_help"
+    if re.search(r"\b(?:onboarding|walkthrough|tooltips)\b", question):
+        return "onboarding_help"
+    if re.search(r"\b(?:add|open|create)\b.*\b(?:bank )?account\b", question):
+        return "account_help"
+    if re.match(r"(?:where\b|how (?:do|can) i (?:see|find|view|open)\b)", question) and re.search(
+        r"\b(?:subscriptions?|subcriptions?|suscriptions?)\b", question,
+    ):
+        return "subscription_help"
+    if re.fullmatch(r"investments?[?!. ]*", question) or re.search(
+        r"\b(?:show|list|view|how much|what are)\b.*\bmy\b.*\b(?:investments?|holdings|invested)\b", question,
+    ):
+        return "investments"
     if re.search(r"\b(?:show|check|what(?:'s| is)|how much)\b.*\bavailable balance\b", question) and not re.match(
         r"^where\b", question,
     ):
@@ -32,6 +46,17 @@ def feature_intent(question):
 
 
 def feature_answer(intent, data, question, today):
+    if intent == "investments":
+        holdings = data["investments"]
+        if not holdings:
+            return {"reply": "You don’t have any recorded investment holdings. Open Investments to see or add holdings.",
+                    "toolsUsed": [intent]}
+        total = sum(item["amount"] for item in holdings)
+        lines = [f"{safe_label(item['name'])} ({safe_label(item['type'])}) has {rupees(item['amount'])} recorded."
+                 for item in holdings[:6]]
+        more = f" Open Investments to see all {len(holdings)} holdings." if len(holdings) > 6 else ""
+        return {"reply": f"You have {len(holdings)} recorded holdings with {rupees(total)} invested.\n"
+                         + "\n".join(lines) + more, "toolsUsed": [intent]}
     if intent == "available_balance":
         named = next((account for account in data["accounts"] if account["nickname"].casefold() in question), None)
         if named:
@@ -109,5 +134,69 @@ def feature_answer(intent, data, question, today):
                                "MoneyWise can remember a category you choose for the merchant.",
         "card_help": "MoneyWise counts a credit-card purchase when you make it. Paying the card bill or moving money between "
                      "your own accounts is excluded from spending, so the purchase is counted once.",
+        "theme_help": "Use the sun or moon button at the bottom of the sidebar to switch between light and dark mode.",
+        "onboarding_help": "Open Settings and turn on Onboarding Walkthrough Tooltips. This enables the in-app hints; the first-run setup stays complete.",
+        "account_help": "Open Accounts, select Add Account, fill in the account details, and save.",
+        "subscription_help": "Open Subscriptions in the sidebar to see your tracked subscriptions and recurring charges.",
     }
     return {"reply": answers[intent], "toolsUsed": ["help"], **({"chatAction": "voice_quick_add"} if intent == "voice_help" else {})}
+
+
+def action_request(question):
+    match = re.match(r"^(?:(?:please|can you|could you)\s+)*(add|create|log|record|delete|remove)\b(.*)", question)
+    if not match or re.search(r"\b(?:ignore|bypass|all|every|bulk|another user)\b", question):
+        return None
+    verb, detail = match.groups()
+    kind = re.search(r"\b(transaction|expense|savings goal|goal|subscription)\b", detail)
+    if kind is None:
+        return None
+    entity = {"expense": "transaction", "savings goal": "goal"}.get(kind[0], kind[0])
+    return ("delete" if verb in {"delete", "remove"} else "create"), entity, detail, detail[kind.end():].strip(" .?!")
+
+
+def action_answer(request, data, today):
+    operation, entity, detail, name = request
+    reply = "Review the details in the form, then choose Save when you’re ready."
+    draft = {}
+    if operation == "create":
+        if entity == "transaction":
+            amount = re.search(r"\b(?:spent|paid)\s+(?:₹\s*|rs\.?\s*)?(\d+(?:\.\d{1,2})?)(?:\s*(?:rs\.?|rupees))?", detail)
+            label = re.search(r"\bon\s+(.+?)(?=\s+(?:put|under|in|today|yesterday)\b|[.!?]|$)", detail)
+            bucket = re.search(r"\b(?:under|in)\s+(needs|wants|savings)\b", detail)
+            if amount and label:
+                from backend.services.constants import CATEGORIES_MAPPING
+
+                selected = bucket[1].title() if bucket else "Wants"
+                date_range = date_range_for(detail, today)
+                day = date_range[0] if isinstance(date_range, tuple) and date_range[0] == date_range[1] else None
+                draft = {"amount": float(amount[1]), "note": safe_label(label[1]), "bucket": selected,
+                         "category": CATEGORIES_MAPPING[selected][-1], "date": (day or today).isoformat()}
+        elif name:
+            named = re.match(r"(?:(?:called|named|for)\s+)?(.+?)(?=\s+(?:for|target|at|costing|billing)\b|$)", name)
+            amount = re.search(r"\b(?:for|target(?: of)?|at|costing)\s+(?:₹\s*|rs\.?\s*)?(\d+(?:\.\d{1,2})?)", name)
+            if named:
+                draft = {"name": safe_label(named[1])}
+            if amount:
+                draft["target" if entity == "goal" else "cost"] = float(amount[1])
+        return {"reply": reply, "toolsUsed": [], "chatAction": {"type": f"create_{entity}", "draft": draft}}
+    collection = data[{"transaction": "expenses", "goal": "goals", "subscription": "subscriptions"}[entity]]
+    if entity == "transaction" and re.search(r"\b(?:last|latest|most recent)\s+(?:transaction|expense)\b", detail) and not name:
+        candidates = sorted(collection, key=lambda row: (row["date"], row.get("timestamp") or 0), reverse=True)
+        matches = candidates[:1] if len(candidates) == 1 or (
+            candidates and (candidates[0]["date"], candidates[0].get("timestamp")) !=
+            (candidates[1]["date"], candidates[1].get("timestamp"))
+        ) else []
+    else:
+        name = re.sub(r"^(?:called|named|for)\s+", "", name)
+        matches = [row for row in collection if name and name == str(row.get("note" if entity == "transaction" else "name", "")).casefold()]
+    if len(matches) != 1:
+        return {"reply": f"Which {entity} should I remove? Give its exact name or description, or select it in the app.",
+                "toolsUsed": []}
+    item = matches[0]
+    label = safe_label(item.get("note") or item.get("name") or "Transaction")
+    if entity == "transaction":
+        label += f" ({rupees(item['amount'])}, {item['date']})"
+    return {"reply": f"Review the deletion of {label}.", "toolsUsed": [], "chatAction": {
+        "type": f"delete_{entity}", "id": item.get("ledgerId") or item["id"],
+        "rowVersion": item.get("rowVersion"), "label": label,
+    }}

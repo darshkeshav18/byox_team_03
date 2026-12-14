@@ -55,7 +55,7 @@ export default function SubscriptionModal({ isOpen, editingSub, onClose, onSave 
     <div id="modal-subscription" className="modal-overlay active">
       <div className="modal-card">
         <div className="modal-header">
-          <h3 id="sub-modal-title">{editingSub ? 'Edit Subscription Details' : 'Track Subscription Drain'}</h3>
+          <h3 id="sub-modal-title">{editingSub?.id ? 'Edit Subscription Details' : 'Track Subscription Drain'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>
             <X />
           </button>

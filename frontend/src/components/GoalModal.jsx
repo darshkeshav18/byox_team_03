@@ -40,7 +40,7 @@ export default function GoalModal({ isOpen, editingGoal, onClose, onSave }) {
     <div id="modal-goal" className="modal-overlay active">
       <div className="modal-card">
         <div className="modal-header">
-          <h3 id="goal-modal-title">{editingGoal ? 'Edit Savings Goal' : 'Create Named Savings Goal'}</h3>
+          <h3 id="goal-modal-title">{editingGoal?.id ? 'Edit Savings Goal' : 'Create Named Savings Goal'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>
             <X />
           </button>
@@ -100,7 +100,7 @@ export default function GoalModal({ isOpen, editingGoal, onClose, onSave }) {
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" id="goal-submit-btn">
-              {editingGoal ? 'Save Changes' : 'Create Goal'}
+              {editingGoal?.id ? 'Save Changes' : 'Create Goal'}
             </button>
           </div>
         </form>

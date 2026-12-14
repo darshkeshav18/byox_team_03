@@ -1057,6 +1057,25 @@ export default function App() {
     }
   };
 
+  const handleChatAppAction = (action) => {
+    if (!canChat || !chatConsent) return;
+    if (action.type === 'create_transaction') {
+      setExpenseModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
+    } else if (action.type === 'create_goal') {
+      setGoalModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
+    } else if (action.type === 'create_subscription') {
+      setSubModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
+    } else if (action.type === 'delete_transaction') {
+      const row = expenses.find((item) => item.id === action.id);
+      if (row && row.rowVersion === action.rowVersion) handleDeleteExpense(row.id);
+      else showToast('The transaction changed. Ask for a fresh preview.', 'warning');
+    } else if (action.type === 'delete_goal' && goals.some((item) => item.id === action.id)) {
+      handleDeleteGoal(action.id);
+    } else if (action.type === 'delete_subscription' && subscriptions.some((item) => item.id === action.id)) {
+      handleDeleteSubscription(action.id);
+    }
+  };
+
   const handleSendChatMessage = async (trimmedText) => {
     if (chatSendingRef.current || (canChat && !chatConsent)) return;
     if (canChat && !/[\p{L}\p{N}]/u.test(trimmedText)) {
@@ -1552,6 +1571,7 @@ export default function App() {
               onSendMessage={handleSendChatMessage}
               onCategoryAction={handleChatCategoryAction}
               onVoiceQuickAdd={() => setVoiceModalOpen(true)}
+              onChatAppAction={handleChatAppAction}
               onSignInClick={handleGuestChatSignIn}
             />
           )}

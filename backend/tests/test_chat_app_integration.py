@@ -137,6 +137,59 @@ def test_vacation_goal_deadline_direct_and_after_clarification(client_and_db, mo
         get_settings.cache_clear()
 
 
+def test_chat_prepares_app_actions_and_answers_feature_questions(client_and_db, monkeypatch):
+    client, sessions = client_and_db
+    monkeypatch.setenv("LLM_PROVIDER", "hybrid")
+    monkeypatch.setenv("CHAT_EDIT_ENABLED", "true")
+    monkeypatch.setenv("CHAT_TEXT_ALLOWLIST", "")
+    get_settings.cache_clear()
+    owner = admin(client, sessions, "moneywise_demo")
+    today = datetime.now(IST).date().isoformat()
+    with sessions.begin() as db:
+        user = db.query(User).filter_by(username="moneywise_demo").one()
+        user.transactions.append(Transaction(external_id="holding", amount=2000, bucket="Savings",
+                                 category="Mutual Funds", asset_type="Mutual Funds", is_investment=True,
+                                 note="Index fund", txn_type="debit", txn_date=today))
+        user.goals.append(SavingsGoal(external_id="trip", name="Vacation", target=30000,
+                                     linked_split_percent=25, created_date=today))
+        user.subscriptions.append(Subscription(external_id="music", name="Spotify", cost=119,
+                                              billing_date=5, last_used_date=today))
+    receipt = grant(client, owner, "")
+    def ask(question):
+        return chat(client, owner, receipt, question).json()
+    try:
+        draft = ask("can you add a new transaction to my ledger. i spent 20 rs on a snack put this under needs")["chatAction"]
+        assert draft["type"] == "create_transaction"
+        assert draft["draft"]["amount"] == 20 and draft["draft"]["bucket"] == "Needs"
+        for question, action in (
+            ("Add a goal called Japan for 20000", "create_goal"),
+            ("Add a subscription named Netflix for 199", "create_subscription"),
+            ("Delete goal Vacation", "delete_goal"),
+            ("Delete subscription Spotify", "delete_subscription"),
+            ("Delete my last transaction", "delete_transaction"),
+        ):
+            assert ask(question)["chatAction"]["type"] == action
+        with sessions() as db:
+            holding = db.query(Transaction).one()
+            deletion = ask("Delete transaction Index fund")["chatAction"]
+            assert deletion["id"] == holding.ledger_id
+            assert deletion["rowVersion"] == holding.row_version
+        assert "chatAction" not in ask("Delete all my transactions")
+        assert "₹2,000" in ask("what are my current active investments")["reply"]
+        for question, expected in (
+            ("how do i change to light mode", "sun or moon"),
+            ("where do i see my subcriptions", "sidebar"),
+            ("how do i download my monthly audit", "Export PDF"),
+            ("how do i re-enable onboarding", "Onboarding Walkthrough Tooltips"),
+            ("how do i add another bank account", "Add Account"),
+        ):
+            assert expected in ask(question)["reply"]
+        with sessions() as db:
+            assert db.query(Transaction).count() == db.query(SavingsGoal).count() == db.query(Subscription).count() == 1
+    finally:
+        get_settings.cache_clear()
+
+
 @pytest.mark.parametrize("provider", ["ollama", "groq"])
 def test_demo_trace_identifies_the_provider_and_masks_values(client_and_db, monkeypatch, provider):
     client, sessions = client_and_db

@@ -52,7 +52,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accou
             : 'expense';
 
       setKind(detectedKind);
-      setAccountId(editingExpense.accountId || '');
+      setAccountId(editingExpense.id ? editingExpense.accountId || '' : accounts.find((a) => a.active !== false)?.id || '');
       setAmount(String(editingExpense.amount || ''));
       setBucket(b);
       setCategory(
@@ -146,7 +146,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accou
     <div id="modal-expense" className="modal-overlay active">
       <div className="modal-card" style={{ maxWidth: '480px' }}>
         <div className="modal-header">
-          <h3 id="expense-modal-title">{editingExpense ? 'Edit Transaction Details' : 'Log Transaction'}</h3>
+          <h3 id="expense-modal-title">{editingExpense?.id ? 'Edit Transaction Details' : 'Log Transaction'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>
             <X />
           </button>
@@ -275,7 +275,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accou
                 placeholder="e.g. Dog Vet, Concert Tickets"
                 value={customCategory}
                 onChange={(e) => setCustomCategory(e.target.value)}
-                required
+                required={!editingExpense || Boolean(editingExpense.id)}
               />
             </div>
           )}
@@ -374,7 +374,7 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accou
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" id="expense-submit-btn">
-              {editingExpense ? 'Save Changes' : 'Save Entry'}
+              {editingExpense?.id ? 'Save Changes' : 'Save Entry'}
             </button>
           </div>
         </form>

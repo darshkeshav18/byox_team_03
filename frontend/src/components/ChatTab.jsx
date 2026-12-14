@@ -40,7 +40,7 @@ export function CategoryEditCard({ edit, active, busy, onAction }) {
 
 export default function ChatTab({
   isGuest, canChat, chatConsent, chatFreeRouting, chatTextMode, chatFailure, onChatConsent,
-  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction, onVoiceQuickAdd,
+  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction, onVoiceQuickAdd, onChatAppAction,
 }) {
   const [draft, setDraft] = useState('');
   const [adult, setAdult] = useState(false);
@@ -212,6 +212,11 @@ export default function ChatTab({
                     )}
                     {msg.chatAction === 'voice_quick_add' && (
                       <div><button type="button" className="btn btn-outline" onClick={onVoiceQuickAdd}>Open Voice Quick-Add</button></div>
+                    )}
+                    {msg.chatAction?.type && idx === messages.length - 1 && canChat && chatConsent && (
+                      <div><button type="button" className="btn btn-outline" onClick={() => onChatAppAction(msg.chatAction)}>
+                        {msg.chatAction.type.startsWith('delete_') ? 'Review deletion' : 'Review and save'}
+                      </button></div>
                     )}
                     {msg.executionTrace?.length > 0 ? (
                       <details className="chat-execution-trace">

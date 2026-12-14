@@ -25,7 +25,7 @@ from backend.services.chat.category_matching import (
     CONFIRM, DATE, EDIT, UNSAFE, UNSUPPORTED_WRITE, EditQuery, date_range_for, looks_like_edit, parse_edit,
 )
 from backend.services.chat.classification import classify, fallback
-from backend.services.chat.app_features import feature_answer, feature_intent
+from backend.services.chat.app_features import action_answer, action_request, feature_answer, feature_intent
 from backend.services.chat.ledger_listing import list_transactions
 from backend.services.chat.normalization import bucket, normalize
 from backend.services.chat.chat_logic import TOOLS, redact
@@ -503,6 +503,7 @@ def _chat_impl(payload, current_user, db, trace):
         "I can only", "I can report past", "I can't give", "That sounds hard.", "You can check Available Balance",
     )))
     app_intent = feature_intent(normalized) if classification.intent != "refusal" else None
+    requested_action = action_request(normalized) if settings.chat_edit_enabled else None
     if fixed_policy_reply and app_intent != "available_balance":
         app_intent = None
     scoped_spending = not fixed_policy_reply and classification.intent != "refusal" and re.search(
@@ -512,14 +513,18 @@ def _chat_impl(payload, current_user, db, trace):
         "credit card" in normalized or any(account.nickname.casefold() in normalized for account in current_user.accounts)
     ):
         app_intent = "account_spending"
-    if app_intent and not UNSUPPORTED_WRITE.match(normalized) and not looks_like_edit(normalized):
+    if requested_action or (app_intent and not UNSUPPORTED_WRITE.match(normalized) and not looks_like_edit(normalized)):
         if skill_usage_id is None:
             skill_usage_id = reserve_slot(db, current_user.id, settings, receipt=payload.consentReceipt)
         if settings.chat_edit_enabled:
             _category_lock(db, current_user.id, consent.receipt)
             clear_pending(db, current_user.id)
-        data = get_user_data(current_user, db).model_dump(include={"profile", "expenses", "subscriptions", "accounts"})
-        result = feature_answer(app_intent, data, normalized, today)
+        data = get_user_data(current_user, db).model_dump(
+            include={"profile", "expenses", "subscriptions", "accounts", "goals", "investments"},
+        )
+        result = action_answer(requested_action, data, today) if requested_action else feature_answer(app_intent, data, normalized, today)
+        if trace is not None and requested_action and "chatAction" in result:
+            trace.append({"label": "Prepared an app action", "detail": "The app asks you to review the action before saving or deleting anything."})
         db.get(ChatUsage, skill_usage_id).status = "ok"
         db.commit()
         return result
