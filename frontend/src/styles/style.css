@@ -2804,6 +2804,24 @@ main.chat-mode-main {
   border-bottom-left-radius: 5px;
 }
 
+.chat-execution-trace {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.chat-execution-trace details {
+  margin: 0.35rem 0 0.35rem 0.8rem;
+}
+
+.chat-execution-trace summary {
+  cursor: pointer;
+}
+
+.chat-execution-trace pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 [data-theme="light"] .chat-bubble.assistant {
   background: #e2e8f0;
   color: #0f172a;

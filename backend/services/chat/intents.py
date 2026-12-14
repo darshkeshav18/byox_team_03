@@ -19,6 +19,7 @@ _REMAINING = re.compile(
 )
 _PACE = re.compile(r"\b(?:on track|ahead of pace|over budget|spending too (?:fast|quickly)|burning through my budget)\b")
 _BUDGET = re.compile(r"\bbudget\b|" + BUCKET)
+_LEDGER_COUNT = re.compile(r"\b(?:count|how many)\b.*\b(?:entries|transactions|payments|expenses)\b")
 
 
 class BudgetIntent(Enum):
@@ -53,7 +54,7 @@ def budget_intent(question: str, history: tuple[str, ...]) -> tuple[BudgetIntent
         intent = BudgetIntent.REMAINING if _REMAINING.search(anchor) else BudgetIntent.OVERVIEW
     elif _PACE.search(question):
         intent = BudgetIntent.PACE
-    elif _BUDGET.search(question):
+    elif _BUDGET.search(question) and not _LEDGER_COUNT.search(question):
         intent = BudgetIntent.OVERVIEW
     else:
         return None

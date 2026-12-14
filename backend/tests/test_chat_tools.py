@@ -77,7 +77,7 @@ def test_goals_count_only_approved_contributions():
         entry("2026-12-11", 800, "Emergency Fund", "Savings", "Goal Injection: Emergency Fund 2"),
     ]
     reply = answer("When will I reach my Emergency Fund goal at this pace?", rows, goals=[goal])
-    assert "₹15,000 saved" in reply and "₹5,000 per month" in reply and "about 7 months" in reply
+    assert "recorded ₹15,000 in contributions" in reply and "₹5,000 per month" in reply and "about 7 months" in reply
     assert "no recent contribution history" in answer("When will I reach my Bike goal?", goals=[{**goal, "name": "Bike"}])
     assert "Which savings goal" in answer("How's my vacation goal?", goals=[{**goal, "name": "Goa Trip"}])
 
@@ -149,7 +149,7 @@ def test_tc13_and_tc16_goal_fixtures():
         for month in range(9, 13)
     ]
     reply = answer("When will I reach my Emergency Fund goal at this pace?", rows, goals=goals)
-    for fact in ("₹20,000 saved of ₹50,000", "₹5,000 per month", "about 6 months (June 2027)"):
+    for fact in ("₹20,000 of ₹50,000", "₹5,000 per month", "about 6 months (June 2027)"):
         assert fact in reply
     reply = answer("How's my goal?", rows, goals=goals)
     assert "Which savings goal did you mean? Emergency Fund, Bike, Holiday?" == reply

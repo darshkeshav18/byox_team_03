@@ -9,7 +9,7 @@ from datetime import date
 from sqlalchemy import and_, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
 
-from backend.models import ChatConsent, ChatSearchDocument, ChatSearchProgress, Transaction, User
+from backend.models import Account, ChatConsent, ChatSearchDocument, ChatSearchProgress, Transaction, User
 from backend.security import ApiError
 from backend.services.chat.chat_logic import date_range, month_offset, redact, rupees
 
@@ -162,9 +162,11 @@ def merchant_spending(db: Session, owner_id: int, receipt: str, today: date, arg
     if args["compare"] and start != today.replace(day=1):
         return "Try asking to compare this month with the same days last month."
     ledger = Transaction
-    totals = _current_documents(select(func.count(), func.sum(ledger.amount)), owner_id, receipt).where(
-        ChatSearchDocument.merchant == label, ledger.txn_type == "debit",
-    )
+    totals = _current_documents(select(func.count(), func.sum(ledger.amount)), owner_id, receipt).outerjoin(
+        Account, Account.id == ledger.account_id,
+    ).where(ChatSearchDocument.merchant == label, ledger.txn_type == "debit", ledger.kind == "expense",
+            ledger.bucket != "Transfer", or_(ledger.account_id.is_(None),
+                                             and_(Account.user_id == owner_id, Account.include_in_budget.is_(True))))
     count, amount = db.execute(totals.where(ledger.txn_date.between(start.isoformat(), end.isoformat()))).one()
     dates = date_range(start, end)
     if not count:

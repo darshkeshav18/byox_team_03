@@ -54,9 +54,12 @@ def demo_reply(
     if re.search(r"\b(?:subscriptions?|recurring (?:charge|charges|payments?|bills?)|"
                  r"(?:bills?|charges) (?:am i|do i) .{0,45}every month)\b", question):
         unused = bool(re.search(r"unused|not using|forgotten|haven't used|never use|no longer use", question))
-        return tool("subscriptions", unused=unused)
+        return tool("subscriptions", unused=unused, count=bool(re.search(r"\bhow many\b", question)))
     if re.search(r"\b(goal|goals|emergency fund)\b", question):
-        name = re.search(r"\bmy (.+?) (?:goal|at this pace)", question)
+        name = re.search(r"\b(?:savings )?goal (?:for|named|called) (.+?)[?!.]*$", question)
+        name = name or re.search(r"\bmy (.+?) (?:goal|at this pace)", question)
+        if not name and "emergency fund" in question:
+            return tool("goals", name="Emergency Fund")
         return tool("goals", name=name.group(1) if name else "")
     selection = re.fullmatch(r"(?:what about |how about |i meant )?(?:the )?([\w -]{1,50}?) one[?!.]*", question)
     if selection and history and re.search(r"\b(?:goals?|emergency fund)\b", normalize_question(history[-1])):
@@ -74,6 +77,11 @@ def demo_reply(
         return tool("budget", bucket=bucket, pace=intent is BudgetIntent.PACE)
 
     followup = spending_followup(question, history)
+    if not followup and question.strip(" ?!.") in {"spending total", "spending totals", "total spending"}:
+        for previous in reversed(history[-3:]):
+            anchor = demo_reply(previous, today, private_search=private_search)
+            if anchor.tool_calls and anchor.tool_calls[0].name == "merchant_spending":
+                return anchor
     if followup:
         previous, updated = followup
         anchor = demo_reply(previous, today, private_search=private_search)
@@ -88,7 +96,13 @@ def demo_reply(
         r"which categor(?:y|ies).{0,30}(?:most|highest)",
         question,
     ))
-    if top_category or re.search(
+    category_breakdown = bool(re.search(r"\b(?:breakdown|break down|split|group|by category|by categories)\b", question)
+                              and re.search(r"\b(?:categor(?:y|ies)|spending|expenses)\b", question))
+    merchant_outflow = re.search(
+        r"\bhow much (?:went|goes|has gone) to (.+?)(?=\s+(?:today|yesterday|(?:this|last) (?:week|month))\b|[?!;]|$)",
+        question,
+    )
+    if top_category or category_breakdown or merchant_outflow or re.search(
         r"\b(?:spend|spent|spending|expenses?|outflows?|kharcha|compare|save more on food|"
         r"where (?:did|has) my money (?:go|gone)|how much did .+ cost me)\b", question,
     ):
@@ -98,7 +112,10 @@ def demo_reply(
             question,
         )
         cost_subject = re.search(r"\bhow much did (.+?) cost me\b", question)
-        label = (subject or cost_subject).group(1).strip(" .,") if subject or cost_subject else ""
+        subject = subject or cost_subject or merchant_outflow
+        label = subject.group(1).strip(" .,") if subject else ""
+        if label == "taxis":
+            label = "taxi"
         if private_search and label:
             category_match = CATEGORIES.get(label)
             food = label == "food"
@@ -133,7 +150,7 @@ def demo_reply(
         if merchant:
             return tool("merchant_spending", merchant=merchant, start=start, end=end, compare=compare)
         return tool("spending", start=start, end=end, compare=compare,
-                    top=top_category,
+                    top=top_category, breakdown=category_breakdown,
                     food=food, category=category_match, recipe=bool(re.search(r"cook|recipe", question)),
                     food_tip="save more on food" in question)
     if question.strip(" !.?") in {"hi", "hello", "thanks", "thank you"}:

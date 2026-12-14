@@ -119,3 +119,6 @@ Keep `GEMINI_API_KEY` server-side. `LLM_PROVIDER` selects a mode, and Free and p
 # Gemini 3.5 Flash-Lite skill routing
 
 With `GEMINI_CHAT_MODEL=gemini-3.5-flash-lite`, `LLM_PROVIDER=gemini_free`, and `CHAT_SKILLS_ENABLED=true`, the guarded text route attempts one skill proposal for eligible questions. It sends a skill index and redacted user text only. The server validates the proposal and renders the reply. Local classification handles failed or ineligible calls. Explicit category previews and confirmations run on the server. Earlier traces in this guide describe the compatibility paths. [Skill flow and configuration](CHATBOT_SKILLS_DESIGN.md)
+## Optional analytical SQL route
+
+Eligible synthetic accounts can enable `CHAT_SQL_ENABLED` for open-ended queries. The model picks a route, and a proposed SELECT is parsed and executed over a bounded, owner-only in-memory snapshot. The server turns the result into a conversational answer with formatted figures. Skill and edit handling stay available. [Detailed flow](CHATBOT_SQL_DESIGN.md)
