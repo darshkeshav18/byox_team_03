@@ -377,7 +377,7 @@ def _execute_read_skill(proposal, db, user, receipt, message, today, local, trac
             elif tool in {"goals", "subscriptions", "budget"}:
                 args.update({key: value for key, value in local_args.items() if value not in (None, "")})
         data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions", "accounts"})
-        reply = TOOLS[tool](data, today, args, trace=trace) if tool == "budget" else TOOLS[tool](data, today, args)
+        reply = TOOLS[tool](data, today, args, trace=trace) if tool in {"budget", "goals"} else TOOLS[tool](data, today, args)
     return {"reply": reply[:600], "toolsUsed": [tool]}
 
 
@@ -689,7 +689,7 @@ def _chat_impl(payload, current_user, db, trace):
                     for field in ("start", "end"):
                         if field in arguments:
                             arguments[field] = date.fromisoformat(arguments[field])
-                reply = handler(data, today, arguments, trace=trace) if request.name == "budget" else handler(data, today, arguments)
+                reply = handler(data, today, arguments, trace=trace) if request.name in {"budget", "goals"} else handler(data, today, arguments)
             tools_used.append(request.name)
             if mode and not skills_enabled and reply and len(reply) <= 565:
                 snippets = []

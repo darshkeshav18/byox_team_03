@@ -167,7 +167,7 @@ def subscription_answer(data, today, args):
     return f"{today:%B %Y}: {rupees(sum(sub['cost'] for sub in subscriptions))} monthly. {listing}."
 
 
-def goal_answer(data, today, args):
+def goal_answer(data, today, args, *, trace=None):
     goals = data["goals"]
     name = args.get("name", "").strip().casefold()
     matched = [goal for goal in goals if goal["name"].casefold() == name]
@@ -177,6 +177,8 @@ def goal_answer(data, today, args):
         if not goals:
             return "You haven't set any savings goals yet."
         if len(goals) != 1 or name:
+            if trace is not None:
+                trace.append({"label": "Asked which goal to use", "detail": "The question did not identify exactly one saved goal."})
             return "Which savings goal did you mean? " + ", ".join(safe_label(goal["name"]) for goal in goals[:5]) + "?"
         matched = goals
     goal = matched[0]
@@ -189,6 +191,11 @@ def goal_answer(data, today, args):
     ]
     saved = sum(row["amount"] for row in contributions)
     target = goal["target"]
+    if trace is not None:
+        trace.append({"label": "Matched the savings goal", "detail": f"Selected {safe_label(goal['name'])}, with a target of {rupees(target)}."})
+        trace.append({"label": "Counted recorded contributions", "detail": (
+            f"{len(contributions)} eligible Savings contributions since the goal was created totaled {rupees(saved)}."
+        )})
     recent = sum(row["amount"] for row in contributions if row["date"] >= first.isoformat())
     months = (today.year - first.year) * 12 + today.month - first.month + 1
     progress = f"{safe_label(goal['name'])}: {rupees(saved)} saved of {rupees(target)} ({saved / target:.0%})."
@@ -198,6 +205,14 @@ def goal_answer(data, today, args):
         income = effective_income(profile.get("income", 0), data["expenses"], today, accounts)
         card = compute_goal_progress(goal, income, profile.get("budgetSplits", {}).get("savings", 20),
                                      data["expenses"], today)
+        if trace is not None:
+            planned = card["monthlyRate"] * card["activeMonths"]
+            trace.append({"label": "Checked the goal card", "detail": (
+                f"The card includes {rupees(card['monthlyRate'])} per month in planned allocations "
+                f"over {card['activeMonths']} months ({rupees(planned)}). "
+                f"It shows {rupees(card['accumulated'])} of {rupees(target)}, "
+                f"leaving {rupees(max(0, target - card['accumulated']))} on the card."
+            )})
         progress = (
             f"Your {safe_label(goal['name'])} goal card shows {rupees(card['accumulated'])} of {rupees(target)} "
             f"({card['percentComplete']}%), with {rupees(max(0, target - card['accumulated']))} left. "
@@ -206,11 +221,19 @@ def goal_answer(data, today, args):
     if saved >= target:
         return progress + " You've reached your goal."
     if recent <= 0:
+        if trace is not None:
+            trace.append({"label": "Skipped the completion estimate", "detail": "There were no eligible contributions in the recent period."})
         return progress + " There's no recent contribution history to estimate a finish date yet."
     rate = recent / months
     eta = ceil((target - saved) / rate)
     if eta > (9999 - today.year) * 12 + (12 - today.month):
         return progress + " The estimated completion date is too far away to show."
+    if trace is not None:
+        trace.append({"label": "Estimated completion from recorded contributions", "detail": (
+            f"{rupees(recent)} over {months} months averages {rupees(rate)} per month. "
+            f"The remaining recorded amount is {rupees(target - saved)}. "
+            f"At that rate, the estimate rounds up to {eta} months."
+        )})
     return progress + f" Based on recorded contributions of {rupees(rate)} per month over {date_range(first, today)}, about {eta} months ({month_offset(today, eta):%B %Y})."
 
 

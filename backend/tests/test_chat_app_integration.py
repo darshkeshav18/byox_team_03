@@ -45,7 +45,11 @@ def test_goal_matches_dashboard_and_trace_is_demo_admin_only(client_and_db, monk
         result = chat(client, demo, receipt, "How far am I from completing my savings goal for emergency fund?").json()
         assert "₹19,000 of ₹30,000" in result["reply"]
         assert "₹11,000 left" in result["reply"] and "₹10,000 in contributions" in result["reply"]
-        assert result["executionTrace"]
+        steps = {step["label"]: step["detail"] for step in result["executionTrace"]}
+        assert "Emergency Fund" in steps["Matched the savings goal"]
+        assert "₹10,000" in steps["Counted recorded contributions"]
+        assert "₹9,000" in steps["Checked the goal card"]
+        assert "6 months" in steps["Estimated completion from recorded contributions"]
         count = chat(client, demo, receipt, "How many subscriptions are active?").json()
         assert "2 tracked subscriptions" in count["reply"]
         unused = chat(client, demo, receipt, "Which subscription am I not using?").json()
