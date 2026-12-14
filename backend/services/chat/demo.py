@@ -55,12 +55,27 @@ def demo_reply(
                  r"(?:bills?|charges) (?:am i|do i) .{0,45}every month)\b", question):
         unused = bool(re.search(r"unused|not using|forgotten|haven't used|never use|no longer use", question))
         return tool("subscriptions", unused=unused, count=bool(re.search(r"\bhow many\b", question)))
-    if re.search(r"\b(goal|goals|emergency fund)\b", question):
+    goal_pattern = r"\b(goal|goals|emergency fund)\b"
+    deadline_pattern = r"\b(?:in|within|over)\s+(\d{1,3}|one|two|three|four|five|six)\s+months?\b"
+    previous_goal = normalize_question(history[-1]) if history else ""
+    deadline = re.search(deadline_pattern, question)
+    selection = bool(re.fullmatch(r"[\w -]{1,70}[?!.]*", question) and len(question.split()) <= 8)
+    prior_deadline = re.search(deadline_pattern, previous_goal) if re.search(goal_pattern, previous_goal) else None
+    if re.search(goal_pattern, question) or (
+        re.search(goal_pattern, previous_goal) and (deadline or (selection and prior_deadline))
+    ):
         name = re.search(r"\b(?:savings )?goal (?:for|named|called) (.+?)[?!.]*$", question)
         name = name or re.search(r"\bmy (.+?) (?:goal|at this pace)", question)
-        if not name and "emergency fund" in question:
-            return tool("goals", name="Emergency Fund")
-        return tool("goals", name=name.group(1) if name else "")
+        requested = deadline or (prior_deadline if selection else None)
+        args = {"name": name.group(1) if name else ("Emergency Fund" if "emergency fund" in question else ""),
+                "goal_question": question}
+        if requested:
+            number = requested[1]
+            words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+            args["deadline_months"] = int(number) if number.isdigit() else words[number]
+            if deadline and not re.search(goal_pattern, question):
+                args["goal_question"] = previous_goal
+        return tool("goals", **args)
     selection = re.fullmatch(r"(?:what about |how about |i meant )?(?:the )?([\w -]{1,50}?) one[?!.]*", question)
     if selection and history and re.search(r"\b(?:goals?|emergency fund)\b", normalize_question(history[-1])):
         return tool("goals", name=selection[1])

@@ -93,6 +93,50 @@ def test_sql_snapshot_matches_budget_and_masks_query_literals(client_and_db):
     assert "SELECT" in trace[0]["query"]
 
 
+def test_vacation_goal_deadline_direct_and_after_clarification(client_and_db, monkeypatch):
+    from backend.services.chat.chat_logic import month_offset
+
+    client, sessions = client_and_db
+    monkeypatch.setenv("LLM_PROVIDER", "hybrid")
+    monkeypatch.setenv("CHAT_TEXT_ALLOWLIST", "")
+    get_settings.cache_clear()
+    owner = admin(client, sessions, "moneywise_demo")
+    today = datetime.now(IST).date()
+    with sessions.begin() as db:
+        user = db.query(User).filter_by(username="moneywise_demo").one()
+        user.profile = UserProfile(income=60000)
+        for index, name in enumerate(("Vacation Saving Goal", "Emergency Fund")):
+            user.goals.append(SavingsGoal(external_id=f"goal-{index}", name=name, target=30000,
+                                         linked_split_percent=25, created_date=month_offset(today, -2).isoformat()))
+        for month in (-2, -1):
+            user.transactions.append(Transaction(
+                external_id=f"vacation-{month}", amount=4512.50, bucket="Savings", category="Emergency Fund",
+                note="Goal Injection: Vacation Saving Goal", txn_type="debit",
+                txn_date=month_offset(today, month).isoformat(),
+            ))
+        user.transactions.append(Transaction(
+            external_id="credit", amount=6500, bucket="Needs", category="Other Needs",
+            kind="income", txn_type="credit", txn_date=today.isoformat(),
+        ))
+    receipt = grant(client, owner, "")
+    exact = "if i wanna meet my target for vacation saving goal in 3 months how much do i need to save per month?"
+    ambiguous = "If I want to reach my savings goal in 3 months, how much should I save per month?"
+    try:
+        assert "Which savings goal" in chat(client, owner, receipt, ambiguous).json()["reply"]
+        for prompt, history in [
+            (exact, []),
+            ("vacation saving goal", [{"role": "user", "content": ambiguous}]),
+            ("What about in 3 months?", [{"role": "user", "content": "How is my Vacation Saving Goal doing?"}]),
+        ]:
+            result = chat(client, owner, receipt, prompt, history).json()
+            assert "₹6,991.67 per month" in result["reply"]
+            assert "₹3,666.67" in result["reply"]
+            step = next(s for s in result["executionTrace"] if s["label"] == "Calculated monthly savings for your deadline")
+            assert "₹20,975 ÷ 3 months = ₹6,991.67" in step["detail"]
+    finally:
+        get_settings.cache_clear()
+
+
 @pytest.mark.parametrize("provider", ["ollama", "groq"])
 def test_demo_trace_identifies_the_provider_and_masks_values(client_and_db, monkeypatch, provider):
     client, sessions = client_and_db

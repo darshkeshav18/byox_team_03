@@ -4,6 +4,7 @@ import re
 from calendar import monthrange
 from collections import Counter
 from datetime import date, timedelta
+from decimal import Decimal, ROUND_CEILING
 from math import ceil
 
 from backend.services.budget_503020 import (
@@ -170,7 +171,11 @@ def subscription_answer(data, today, args):
 def goal_answer(data, today, args, *, trace=None):
     goals = data["goals"]
     name = args.get("name", "").strip().casefold()
-    matched = [goal for goal in goals if goal["name"].casefold() == name]
+    question = args.get("goal_question", "")
+    named = [goal for goal in goals if goal["name"].strip() and re.search(
+        rf"(?<!\w){re.escape(goal['name'].strip().casefold())}(?!\w)", question
+    )]
+    matched = named or [goal for goal in goals if goal["name"].casefold() == name]
     if not matched and name:
         matched = [goal for goal in goals if name in goal["name"].casefold()]
     if len(matched) != 1:
@@ -199,12 +204,14 @@ def goal_answer(data, today, args, *, trace=None):
     recent = sum(row["amount"] for row in contributions if row["date"] >= first.isoformat())
     months = (today.year - first.year) * 12 + today.month - first.month + 1
     progress = f"{safe_label(goal['name'])}: {rupees(saved)} saved of {rupees(target)} ({saved / target:.0%})."
+    card_remaining = None
     profile = data.get("profile")
     if profile:
         accounts = data.get("accounts")
         income = effective_income(profile.get("income", 0), data["expenses"], today, accounts)
         card = compute_goal_progress(goal, income, profile.get("budgetSplits", {}).get("savings", 20),
                                      data["expenses"], today)
+        card_remaining = max(0, target - card["accumulated"])
         if trace is not None:
             planned = card["monthlyRate"] * card["activeMonths"]
             trace.append({"label": "Checked the goal card", "detail": (
@@ -218,6 +225,25 @@ def goal_answer(data, today, args, *, trace=None):
             f"({card['percentComplete']}%), with {rupees(max(0, target - card['accumulated']))} left. "
             f"You've recorded {rupees(saved)} in contributions; the card also includes planned allocations."
         )
+    deadline_months = args.get("deadline_months")
+    if deadline_months is not None:
+        if type(deadline_months) is not int or not 1 <= deadline_months <= 120:
+            return "Choose a goal deadline between 1 and 120 months."
+        remaining = max(0, target - saved)
+        period = f"{deadline_months} {'month' if deadline_months == 1 else 'months'}"
+        def monthly(amount):
+            return (Decimal(str(amount)) / deadline_months).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        required = monthly(remaining)
+        detail = (f"{rupees(target)} target minus {rupees(saved)} recorded leaves {rupees(remaining)}. "
+                  f"{rupees(remaining)} ÷ {period} = {rupees(required)} per month, rounded up to the next paisa.")
+        answer = (f"To reach {safe_label(goal['name'])} in {period}, put aside {rupees(required)} per month "
+                  f"based on your {rupees(saved)} in recorded contributions.")
+        if card_remaining is not None and card_remaining != remaining:
+            detail += f" Using the goal card's remaining amount, {rupees(card_remaining)} ÷ {period} = {rupees(monthly(card_remaining))} per month."
+            answer += f" Using the goal card balance, which includes planned allocations, the monthly amount is {rupees(monthly(card_remaining))}."
+        if trace is not None:
+            trace.append({"label": "Calculated monthly savings for your deadline", "detail": detail})
+        return answer
     if saved >= target:
         return progress + " You've reached your goal."
     if recent <= 0:
