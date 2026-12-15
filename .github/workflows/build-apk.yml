@@ -81,11 +81,20 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.meta.outputs.date }}-${{ steps.meta.outputs.short_sha }}-${{ github.run_number }}
-          name: MoneyWise Android APK (v${{ steps.meta.outputs.date }}-${{ steps.meta.outputs.short_sha }})
+          target_commitish: ${{ github.sha }}
+          name: MoneyWise Android Companion (v${{ steps.meta.outputs.date }}-${{ steps.meta.outputs.short_sha }})
           files: android/app/build/outputs/apk/debug/app-debug.apk
           body: |
             ### MoneyWise Android Companion (`app-debug.apk`)
-            Thin Kotlin capture & WebView companion pointing to your deployed MoneyWise instance.
+            Android companion for automatic transaction capture and the live MoneyWise app. Sign in to open AI Assistant.
+
+            **What's new in MoneyWise**
+            - App navigation help across all ten sidebar screens, including the steps to create savings goals, track subscriptions, and export monthly reports.
+            - In-chat forms for new transactions, goals, and subscriptions. Deletions show a preview and require confirmation.
+            - Savings-goal replies show a progress bar and a monthly savings breakdown. The assistant also answers questions about tracked investments.
+            - AI Assistant is available to signed-in users after consent. The answer-debugging dropdown is available to admins.
+
+            The APK loads the live MoneyWise site, so chat updates appear when the production web deployment is ready.
 
             **Install Steps (Android 13+):**
             1. Download `app-debug.apk` below and allow installs from your browser/file manager.
