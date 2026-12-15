@@ -182,13 +182,26 @@ def test_chat_prepares_app_actions_and_answers_feature_questions(client_and_db, 
         assert "chatAction" not in ask("Delete all my transactions")
         assert "₹2,000" in ask("what are my current active investments")["reply"]
         for question, expected in (
+            ("how do i add a saving goal?", "Create Savings Goal"),
+            ("how do i add money toward a savings goal?", "Add Extra Saving"),
+            ("how do i log a transaction?", "Log Transaction"),
+            ("how do i filter transactions?", "filters above the ledger"),
+            ("how do i add a subscription?", "Track Subscription"),
+            ("how do i log an investment?", "Log Investment Asset"),
+            ("where do i find my financial health score?", "Spend Analytics"),
+            ("where is my available balance?", "Dashboard"),
+            ("where do i report a bug?", "Report a Bug"),
+            ("how do i withdraw AI consent?", "Withdraw AI consent"),
+            ("how do i change my budget split?", "Save Split Allocations"),
             ("how do i change to light mode", "sun or moon"),
             ("where do i see my subcriptions", "sidebar"),
             ("how do i download my monthly audit", "Export PDF"),
             ("how do i re-enable onboarding", "Onboarding Walkthrough Tooltips"),
             ("how do i add another bank account", "Add Account"),
         ):
-            assert expected in ask(question)["reply"]
+            guidance = ask(question)
+            assert expected in guidance["reply"]
+            assert guidance["toolsUsed"] == ["help"] and "chatAction" not in guidance
         with sessions() as db:
             assert db.query(Transaction).count() == db.query(SavingsGoal).count() == db.query(Subscription).count() == 1
     finally:

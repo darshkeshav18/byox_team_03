@@ -123,7 +123,8 @@ def test_prd_skill_categories_through_flash_lite(
     assert result.status_code == 200
     assert result.json()["toolsUsed"] == [tool]
     assert expected in result.json()["reply"]
-    assert calls == ["gemini-3.5-flash-lite:generateContent"]
+    expected_calls = [] if tool == "help" else ["gemini-3.5-flash-lite:generateContent"]
+    assert calls == expected_calls
 
 
 def test_guard_refreshes_policy_and_consent(client_and_db, mode_settings, monkeypatch):
