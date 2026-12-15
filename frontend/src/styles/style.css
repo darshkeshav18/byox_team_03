@@ -1935,14 +1935,24 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   }
 }
 
-@media (max-width: 768px) {
+@media screen and (max-width: 768px) {
+  :root {
+    --phone-gutter: clamp(0.65rem, 3vw, 1.25rem);
+    --phone-card-padding: clamp(0.75rem, 3.2vw, 1.25rem);
+    --phone-header: max(48px, 3.15rem);
+    --phone-nav: max(48px, 3.2rem);
+  }
+
   /* Hide sidebar on mobile default, show hamburger drawer */
   .sidebar {
     position: fixed;
     top: 0; left: 0; bottom: 0;
     z-index: 1000;
     transform: translateX(-100%);
-    width: 280px;
+    width: min(17.5rem, 86vw);
+    height: 100dvh;
+    overflow-y: auto;
+    padding: var(--phone-gutter);
     background-color: var(--bg-primary);
   }
   
@@ -1958,14 +1968,15 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
     display: flex;
     position: fixed;
     top: 0; left: 0; right: 0;
-    height: 60px;
+    min-height: var(--phone-header);
     background-color: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     align-items: center;
     justify-content: space-between;
-    padding: 0 1.25rem;
+    padding: 0 var(--phone-gutter);
+    gap: 0.35rem;
     z-index: 400;
     box-shadow: var(--shadow-sm);
   }
@@ -2001,7 +2012,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
     display: flex;
     position: fixed;
     bottom: 0; left: 0; right: 0;
-    height: 64px;
+    min-height: calc(var(--phone-nav) + env(safe-area-inset-bottom, 0px));
     background-color: var(--bg-secondary);
     border-top: 1px solid var(--border-color);
     backdrop-filter: blur(16px);
@@ -2009,7 +2020,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
     z-index: 450;
     justify-content: space-around;
     align-items: center;
-    padding: 0 0.5rem;
+    padding: 0 0.25rem env(safe-area-inset-bottom, 0px);
     box-shadow: 0 -2px 10px rgba(0,0,0,0.2);
   }
   
@@ -2038,8 +2049,10 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   main {
     max-height: none;
     overflow-y: visible;
-    padding: 5.5rem 1.25rem 5.5rem 1.25rem;
-    gap: 1.25rem;
+    min-width: 0;
+    padding: calc(var(--phone-header) + var(--phone-gutter)) var(--phone-gutter)
+      calc(var(--phone-nav) + var(--phone-gutter) + env(safe-area-inset-bottom, 0px));
+    gap: var(--phone-gutter);
   }
   
   .viewport-sub-header {
@@ -2065,14 +2078,41 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   }
 
   .ledger-controls {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
     width: 100%;
-    gap: 0.5rem;
+    gap: 0.4rem;
   }
-  .ledger-controls .btn, .ledger-controls select {
-    flex: 1;
-    min-width: 120px;
+
+  .ledger-controls .btn,
+  .ledger-controls select {
+    min-width: 0;
+    width: 100%;
   }
+
+  .ledger-controls select {
+    min-height: 44px;
+    padding-inline: 0.5rem;
+  }
+
+  main .card { min-width: 0; padding: var(--phone-card-padding); }
+  main .btn { min-height: 44px; padding: 0.4rem 0.65rem; }
+  .mobile-top-header .btn-icon, .mobile-close-btn { min-width: 44px; min-height: 44px; }
+  .mobile-top-header svg, .mobile-close-btn svg { width: 1.15rem; height: 1.15rem; }
+  .mobile-brand { min-width: 0; }
+  .mobile-brand h2 { font-size: clamp(0.95rem, 0.72rem + 1.15vw, 1.3rem); }
+  .mobile-brand .brand-icon { width: 1.75rem; height: 1.75rem; font-size: 0.8rem; flex-shrink: 0; }
+  .mobile-profile-actions { gap: 0.25rem; }
+  .sidebar-header { margin-bottom: 0.65rem; }
+  .sidebar-nav { gap: 0.2rem; }
+  .sidebar-link { min-height: 44px; padding: 0.4rem 0.55rem; gap: 0.55rem; }
+  .sidebar-link svg, .mobile-nav-item svg { width: 1.15rem; height: 1.15rem; flex-shrink: 0; }
+  .mobile-nav-bar button.mobile-nav-item { flex: 1; min-width: 0; min-height: 44px; justify-content: center; }
+  .mobile-nav-item span { text-align: center; }
+  .account-identity, .health-trend-box, .health-factors-list { min-width: 0; }
+  .account-identity, .health-factor-meta { overflow-wrap: anywhere; }
+  .health-factor-meta { gap: 0.4rem; }
+  .health-factor-meta strong { flex-shrink: 0; }
 
   /* Center toasts on phone */
   #toast-container {
@@ -2116,18 +2156,19 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   
   /* Quick Actions Stacking */
   .quick-actions-grid {
-    gap: 0.5rem;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.35rem;
   }
 
   .quick-action-card {
-    padding: 0.85rem 0.25rem;
+    padding: 0.45rem 0.15rem;
     border-radius: 12px;
   }
 
   .quick-action-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 9px;
   }
   .quick-action-icon i {
     width: 22px;
@@ -2136,7 +2177,8 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   }
 
   .quick-action-card span {
-    font-size: 0.75rem;
+    font-size: 0.7rem;
+    overflow-wrap: anywhere;
   }
 
   /* Insights Stacking */
@@ -3009,7 +3051,8 @@ main.chat-mode-main {
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
-    padding: 4.75rem 1rem calc(64px + env(safe-area-inset-bottom, 0px) + 0.65rem) 1rem;
+    padding: calc(var(--phone-header) + var(--phone-gutter)) var(--phone-gutter)
+      calc(var(--phone-nav) + env(safe-area-inset-bottom, 0px) + 0.4rem);
     gap: 0.75rem;
   }
 
@@ -3164,7 +3207,7 @@ main.chat-mode-main {
 
 .accounts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: 1rem;
 }
 
@@ -3364,10 +3407,6 @@ main.chat-mode-main {
   background: rgba(255, 255, 255, 0.25);
 }
 
-.health-insights-card {
-  border-left: 4px solid var(--color-accent);
-}
-
 .health-insights-top {
   display: flex;
   justify-content: space-between;
@@ -3422,7 +3461,7 @@ main.chat-mode-main {
 
 .health-grid-split {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 1.25rem;
   align-items: stretch;
 }
@@ -3663,7 +3702,7 @@ main.chat-mode-main {
 
 @media (max-width: 900px) {
   .health-grid-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
