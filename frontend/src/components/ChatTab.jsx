@@ -16,7 +16,7 @@ export function GoalProgressCard({ goal, reply }) {
   const { name, target, balance, contributed, remaining, months, monthly, cardMonthly } = goal;
   const percent = target > 0 ? Math.min(100, Math.max(0, balance / target * 100)) : 0;
   return (
-    <section className="chat-card chat-card-goals">
+    <section className="chat-answer chat-card-goals">
       <strong>{months ? `Save ${INR.format(cardMonthly)} per month` : name}</strong>
       <p>{reply}</p>
       <progress aria-label={`${name} progress`} max="100" value={percent} />
@@ -226,7 +226,7 @@ export default function ChatTab({
                   )}
                   <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
                     {msg.goalCard ? <GoalProgressCard goal={msg.goalCard} reply={msg.content} /> : cardTopic ? (
-                      <section className={`chat-card chat-card-${cardTopic}`}>
+                      <section className={`chat-answer chat-card-${cardTopic}`}>
                         <strong>{TOOL_LABELS[cardTopic] || 'Investments'}</strong>
                         <p>{msg.content}</p>
                       </section>

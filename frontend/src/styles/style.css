@@ -3670,7 +3670,6 @@ main.chat-mode-main {
 .chat-card {
   --chat-card-accent: #818cf8;
   border: 1px solid color-mix(in srgb, var(--chat-card-accent) 45%, transparent);
-  border-inline-start: 4px solid var(--chat-card-accent);
   border-radius: 0.85rem;
   background: color-mix(in srgb, var(--chat-card-accent) 12%, transparent);
   padding: 0.9rem 1rem;
@@ -3682,7 +3681,8 @@ main.chat-mode-main {
 .chat-card-investments { --chat-card-accent: #60a5fa; }
 .chat-card-subscriptions { --chat-card-accent: #fbbf24; }
 
-.chat-card p { margin: 0.4rem 0 0; }
+.chat-answer p { margin: 0.4rem 0 0; }
+.chat-answer { overflow-wrap: anywhere; }
 .chat-inline-form { margin-block-start: 0.75rem; }
 .chat-card-form .modal-header h3 { font-size: 1rem; }
 .chat-card-form form { display: grid; gap: 0.65rem; }
