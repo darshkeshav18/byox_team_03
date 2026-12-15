@@ -822,6 +822,7 @@ export default function App() {
     setSubModalState({ open: false, item: null });
     if (!await commitFinanceData({ nextSubscriptions: nextSubs, nextExpenses })) return;
     showToast(`${payload.name} subscription ${payload.id ? 'updated' : 'linked'}`, 'success');
+    return true;
   };
 
   const handleDeleteSubscription = async (id) => {
@@ -831,7 +832,7 @@ export default function App() {
     );
     if (!confirmed) return;
     const nextSubs = subscriptions.filter((s) => s.id !== id);
-    await commitFinanceData({ nextSubscriptions: nextSubs });
+    if (!await commitFinanceData({ nextSubscriptions: nextSubs })) return;
     showToast('Subscription removed', 'warning');
   };
 
@@ -897,6 +898,7 @@ export default function App() {
     setGoalModalState({ open: false, item: null });
     if (!await commitFinanceData({ nextGoals, nextExpenses })) return;
     showToast(`Savings target "${payload.name}" ${payload.id ? 'updated' : 'created'}`, 'success');
+    return true;
   };
 
   const handleDeleteGoal = async (id) => {
@@ -906,7 +908,7 @@ export default function App() {
     );
     if (!confirmed) return;
     const nextGoals = goals.filter((g) => g.id !== id);
-    await commitFinanceData({ nextGoals });
+    if (!await commitFinanceData({ nextGoals })) return;
     showToast('Goal removed', 'warning');
   };
 
@@ -1057,15 +1059,24 @@ export default function App() {
     }
   };
 
+  const renderChatCreation = (action, finish) => {
+    const save = (handler) => async (values) => {
+      if (canChat && chatConsent && await handler(values)) finish('Saved.');
+    };
+    const props = { inline: true, isOpen: true, onClose: () => finish('Canceled.') };
+    if (action.type === 'create_transaction') {
+      return <ExpenseModal {...props} editingExpense={action.draft} accounts={accounts}
+        assetTypes={assetTypes} onSave={save(handleSaveExpense)} />;
+    }
+    if (action.type === 'create_goal') {
+      return <GoalModal {...props} editingGoal={action.draft} onSave={save(handleSaveGoal)} />;
+    }
+    return <SubscriptionModal {...props} editingSub={action.draft} onSave={save(handleSaveSubscription)} />;
+  };
+
   const handleChatAppAction = (action) => {
     if (!canChat || !chatConsent) return;
-    if (action.type === 'create_transaction') {
-      setExpenseModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
-    } else if (action.type === 'create_goal') {
-      setGoalModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
-    } else if (action.type === 'create_subscription') {
-      setSubModalState({ open: true, item: Object.keys(action.draft).length ? action.draft : null });
-    } else if (action.type === 'delete_transaction') {
+    if (action.type === 'delete_transaction') {
       const row = expenses.find((item) => item.id === action.id);
       if (row && row.rowVersion === action.rowVersion) handleDeleteExpense(row.id);
       else showToast('The transaction changed. Ask for a fresh preview.', 'warning');
@@ -1572,6 +1583,7 @@ export default function App() {
               onCategoryAction={handleChatCategoryAction}
               onVoiceQuickAdd={() => setVoiceModalOpen(true)}
               onChatAppAction={handleChatAppAction}
+              renderChatCreation={renderChatCreation}
               onSignInClick={handleGuestChatSignIn}
             />
           )}

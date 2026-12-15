@@ -22,7 +22,7 @@ def register(client, username):
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
+def test_signed_in_chat_access_and_admin_trace(client_and_db, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "fake")
     get_settings.cache_clear()
     try:
@@ -30,7 +30,7 @@ def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
         message = {"message": "How much did I spend?"}
         assert client.post("/api/chat", json=message).status_code == 401
         headers = register(client, "chat_admin")
-        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is False
+        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is True
         assert client.post("/api/chat", headers=headers, json=message).status_code == 403
 
         with sessions() as db:
@@ -49,6 +49,7 @@ def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
         response = client.post("/api/chat", headers=headers, json=message)
         assert response.status_code == 200
         assert "No transactions yet" in response.json()["reply"]
+        assert "executionTrace" in response.json()
         assert client.post("/api/chat", headers=headers, json={**message, "message": "a" * 5000}).status_code == 400
         assert client.post("/api/chat", headers={"Authorization": f"Bearer {expired}"}, json=message).status_code == 401
 
@@ -56,10 +57,12 @@ def test_chat_access_tracks_current_admin_status(client_and_db, monkeypatch):
             db.query(User).filter_by(username_lower="chat_admin").one().is_admin = False
             db.commit()
 
-        assert client.post("/api/chat", headers=headers, json=message).status_code == 403
-        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is False
+        response = client.post("/api/chat", headers=headers, json=message)
+        assert response.status_code == 200
+        assert "executionTrace" not in response.json()
+        assert client.get("/api/user/data", headers=headers).json()["capabilities"]["chat"] is True
         with sessions() as db:
-            assert db.query(ChatUsage).count() == 1
+            assert db.query(ChatUsage).count() == 2
     finally:
         get_settings.cache_clear()
 

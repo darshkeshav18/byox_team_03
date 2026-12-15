@@ -10,8 +10,6 @@ import {
 
 const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spend this week?'];
 const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Your ledger', health_score: 'Financial Health Score', accounts: 'Accounts', transfers: 'Transfers' };
-const SQL_PROVIDER_LABELS = { ollama: 'Ollama', groq: 'Groq', gemini: 'Gemini' };
-
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
 export function CategoryEditCard({ edit, active, busy, onAction }) {
@@ -40,8 +38,9 @@ export function CategoryEditCard({ edit, active, busy, onAction }) {
 
 export default function ChatTab({
   isGuest, canChat, chatConsent, chatFreeRouting, chatTextMode, chatFailure, onChatConsent,
-  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction, onVoiceQuickAdd, onChatAppAction,
+  messages, isTyping, onSendMessage, onSignInClick, onCategoryAction, onVoiceQuickAdd, onChatAppAction, renderChatCreation,
 }) {
+  const [actionResults, setActionResults] = useState(() => new Map());
   const [draft, setDraft] = useState('');
   const [adult, setAdult] = useState(false);
   const [hitLimitNote, setHitLimitNote] = useState(false);
@@ -190,6 +189,10 @@ export default function ChatTab({
           >
             {messages.map((msg, idx) => {
               const isUser = msg.role === 'user';
+              const canAct = idx === messages.length - 1 && canChat && chatConsent;
+              const actionResult = actionResults.get(msg);
+              const topic = msg.toolsUsed?.[0];
+              const cardTopic = ['goals', 'budget', 'investments', 'subscriptions'].includes(topic) ? topic : null;
               return (
                 <div key={idx} className={`chat-row ${isUser ? 'user' : 'assistant'}`}>
                   {!isUser && (
@@ -198,7 +201,12 @@ export default function ChatTab({
                     </span>
                   )}
                   <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
-                    {msg.content}
+                    {cardTopic ? (
+                      <section className={`chat-card chat-card-${cardTopic}`}>
+                        <strong>{TOOL_LABELS[cardTopic] || 'Investments'}</strong>
+                        <p>{msg.content}</p>
+                      </section>
+                    ) : msg.content}
                     {msg.edit && (
                       <CategoryEditCard edit={msg.edit} active={canChat && chatConsent && idx === messages.length - 1}
                         busy={isTyping} onAction={onCategoryAction} />
@@ -213,9 +221,14 @@ export default function ChatTab({
                     {msg.chatAction === 'voice_quick_add' && (
                       <div><button type="button" className="btn btn-outline" onClick={onVoiceQuickAdd}>Open Voice Quick-Add</button></div>
                     )}
-                    {msg.chatAction?.type && idx === messages.length - 1 && canChat && chatConsent && (
+                    {actionResult && <p role="status">{actionResult}</p>}
+                    {canAct && !actionResult && msg.chatAction?.type?.startsWith('create_') &&
+                      renderChatCreation(msg.chatAction, (status) => {
+                        setActionResults((previous) => new Map(previous).set(msg, status));
+                      })}
+                    {canAct && msg.chatAction?.type?.startsWith('delete_') && (
                       <div><button type="button" className="btn btn-outline" onClick={() => onChatAppAction(msg.chatAction)}>
-                        {msg.chatAction.type.startsWith('delete_') ? 'Review deletion' : 'Review and save'}
+                        Review deletion
                       </button></div>
                     )}
                     {msg.executionTrace?.length > 0 ? (
@@ -231,9 +244,7 @@ export default function ChatTab({
                       </details>
                     ) : !!msg.toolsUsed?.length && (
                       <div><small>{msg.toolsUsed.includes('sql')
-                        ? ['Based on your ledger', 'SQL verified by MoneyWise',
-                          SQL_PROVIDER_LABELS[msg.sqlProvider] && `Query proposed by ${SQL_PROVIDER_LABELS[msg.sqlProvider]}`]
-                          .filter(Boolean).join(' · ')
+                        ? 'Based on your ledger'
                         : `Based on ${msg.toolsUsed.map((tool) => TOOL_LABELS[tool]).filter(Boolean).join(', ')}`}
                       </small></div>
                     )}

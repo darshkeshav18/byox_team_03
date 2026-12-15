@@ -3666,3 +3666,25 @@ main.chat-mode-main {
     grid-template-columns: 1fr;
   }
 }
+
+.chat-card {
+  --chat-card-accent: #818cf8;
+  border: 1px solid color-mix(in srgb, var(--chat-card-accent) 45%, transparent);
+  border-inline-start: 4px solid var(--chat-card-accent);
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--chat-card-accent) 12%, transparent);
+  padding: 0.9rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-card-goals { --chat-card-accent: #a78bfa; }
+.chat-card-budget { --chat-card-accent: #2dd4bf; }
+.chat-card-investments { --chat-card-accent: #60a5fa; }
+.chat-card-subscriptions { --chat-card-accent: #fbbf24; }
+
+.chat-card p { margin: 0.4rem 0 0; }
+.chat-inline-form { margin-block-start: 0.75rem; }
+.chat-card-form .modal-header h3 { font-size: 1rem; }
+.chat-card-form form { display: grid; gap: 0.65rem; }
+.chat-card-form .input-group { min-width: 0; margin: 0; }
+.chat-card-form .modal-actions { flex-wrap: wrap; }

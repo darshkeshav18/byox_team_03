@@ -143,7 +143,7 @@ def test_query_payload_and_owner_isolation(ledger, mode_settings, monkeypatch):
     result = response.json()
     assert result["toolsUsed"] == ["sql"]
     assert "₹1,119" in result["reply"]
-    assert set(result) == {"reply", "toolsUsed", "sqlProvider"}
+    assert set(result) == {"reply", "toolsUsed", "sqlProvider", "executionTrace"}
     assert result["sqlProvider"] == "gemini"
     assert len(wire) == 1
     assert all(value not in wire[0] for value in (

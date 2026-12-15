@@ -6,7 +6,7 @@ import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 
 const OTHER_CATS = new Set(['Other Needs', 'Other Wants', 'Other Savings']);
 
-export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accounts = [], onClose, onSave }) {
+export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accounts = [], onClose, onSave, inline = false }) {
   const todayStr = new Date().toISOString().split('T')[0];
   const [amount, setAmount] = useState('');
   const [kind, setKind] = useState('expense');
@@ -143,8 +143,8 @@ export default function ExpenseModal({ isOpen, editingExpense, assetTypes, accou
   };
 
   return (
-    <div id="modal-expense" className="modal-overlay active">
-      <div className="modal-card" style={{ maxWidth: '480px' }}>
+    <div id="modal-expense" className={inline ? "chat-inline-form" : "modal-overlay active"}>
+      <div className={inline ? "chat-card chat-card-form" : "modal-card"} style={inline ? undefined : { maxWidth: '480px' }}>
         <div className="modal-header">
           <h3 id="expense-modal-title">{editingExpense?.id ? 'Edit Transaction Details' : 'Log Transaction'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>

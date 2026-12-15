@@ -1,11 +1,11 @@
 """Access policy for the MoneyWise chat demo."""
 
-from backend.database import Settings, get_settings
+from backend.database import Settings
 from backend.models import User
 
 
 def can_use_chat(user: User) -> bool:
-    return user.is_admin or get_settings().chat_public_enabled
+    return user is not None
 
 
 def uses_free_routing(settings: Settings) -> bool:

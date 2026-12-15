@@ -15,7 +15,7 @@ from backend.tests.test_chat_text_gemini import admin, chat, grant
 from backend.tests.test_phase2_auth_sync import client_and_db
 
 
-def test_goal_matches_dashboard_and_trace_is_demo_admin_only(client_and_db, monkeypatch):
+def test_goal_matches_dashboard_and_trace_is_admin_only(client_and_db, monkeypatch):
     client, sessions = client_and_db
     monkeypatch.setenv("LLM_PROVIDER", "hybrid")
     monkeypatch.setenv("CHAT_TEXT_ALLOWLIST", "")
@@ -59,7 +59,7 @@ def test_goal_matches_dashboard_and_trace_is_demo_admin_only(client_and_db, monk
         assert f"{actual['score']} out of 100" in score["reply"]
         voice = chat(client, demo, receipt, "Open Voice Quick-Add").json()
         assert voice["chatAction"] == "voice_quick_add"
-        assert "executionTrace" not in chat(client, other, grant(client, other, ""), "Show my health score").json()
+        assert "executionTrace" in chat(client, other, grant(client, other, ""), "Show my health score").json()
     finally:
         get_settings.cache_clear()
 

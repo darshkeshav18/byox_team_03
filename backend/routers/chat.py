@@ -434,7 +434,7 @@ def update_chat_category(
     result = _category_operation(db, owner_id, payload.consentReceipt, lambda: resolve_action(
         db, owner_id, payload.consentReceipt, ledger_id, payload.actionId, payload.operation,
     ))
-    if user.is_admin and user.username == "moneywise_demo":
+    if user.is_admin:
         result["executionTrace"] = [{
             "label": "MoneyWise checked the requested action",
             "detail": "Confirmed and recorded the category change." if result.get("editApplied")
@@ -449,7 +449,7 @@ def chat(
     current_user: User = Depends(require_chat_access),
     db: Session = Depends(get_db),
 ):
-    trace = [] if current_user.is_admin and current_user.username == "moneywise_demo" else None
+    trace = [] if current_user.is_admin else None
     result = _chat_impl(payload, current_user, db, trace)
     if trace is not None:
         used = result.get("toolsUsed") or ()

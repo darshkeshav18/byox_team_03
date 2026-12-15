@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
-export default function GoalModal({ isOpen, editingGoal, onClose, onSave }) {
+export default function GoalModal({ isOpen, editingGoal, onClose, onSave, inline = false }) {
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
   const [linkedSplitPercent, setLinkedSplitPercent] = useState('');
@@ -37,8 +37,8 @@ export default function GoalModal({ isOpen, editingGoal, onClose, onSave }) {
   };
 
   return (
-    <div id="modal-goal" className="modal-overlay active">
-      <div className="modal-card">
+    <div id="modal-goal" className={inline ? "chat-inline-form" : "modal-overlay active"}>
+      <div className={inline ? "chat-card chat-card-form" : "modal-card"}>
         <div className="modal-header">
           <h3 id="goal-modal-title">{editingGoal?.id ? 'Edit Savings Goal' : 'Create Named Savings Goal'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>

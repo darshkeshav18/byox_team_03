@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 
 const STANDARD_SUBS = ['Netflix', 'Prime Video', 'Hotstar', 'Spotify', 'Zee5'];
 
-export default function SubscriptionModal({ isOpen, editingSub, onClose, onSave }) {
+export default function SubscriptionModal({ isOpen, editingSub, onClose, onSave, inline = false }) {
   const todayStr = new Date().toISOString().split('T')[0];
   const [nameChoice, setNameChoice] = useState('Netflix');
   const [customName, setCustomName] = useState('');
@@ -52,8 +52,8 @@ export default function SubscriptionModal({ isOpen, editingSub, onClose, onSave 
   };
 
   return (
-    <div id="modal-subscription" className="modal-overlay active">
-      <div className="modal-card">
+    <div id="modal-subscription" className={inline ? "chat-inline-form" : "modal-overlay active"}>
+      <div className={inline ? "chat-card chat-card-form" : "modal-card"}>
         <div className="modal-header">
           <h3 id="sub-modal-title">{editingSub?.id ? 'Edit Subscription Details' : 'Track Subscription Drain'}</h3>
           <button type="button" className="btn-icon" onClick={onClose}>
