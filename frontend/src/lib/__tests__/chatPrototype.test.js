@@ -11,7 +11,7 @@ import {
   sendChatMessage,
   validateChatInput,
 } from '../chatClient.js';
-import ChatTab from '../../components/ChatTab.jsx';
+import ChatTab, { GoalProgressCard } from '../../components/ChatTab.jsx';
 
 describe('AI Assistant prototype client (chatClient)', () => {
   afterEach(() => {
@@ -154,4 +154,16 @@ describe('AI Assistant prototype component (ChatTab)', () => {
     expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert("xss")</script>');
   });
+});
+
+it('renders goal progress and distinguishes the monthly savings bases', () => {
+  const markup = renderToStaticMarkup(React.createElement(GoalProgressCard, {
+    goal: { name: 'Vacation', target: 30000, balance: 19000, remaining: 11000, contributed: 9025,
+      months: 3, monthly: 6991.67, cardMonthly: 3666.67 },
+    reply: 'Your vacation savings plan',
+  }));
+  expect(markup).toContain('<progress');
+  expect(markup).toContain('aria-label="Vacation progress"');
+  expect(markup).toContain('₹11,000.00 ÷ 3 = ₹3,666.67');
+  expect(markup).toContain('₹6,991.67');
 });

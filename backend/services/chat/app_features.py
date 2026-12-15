@@ -142,9 +142,31 @@ def feature_answer(intent, data, question, today):
     return {"reply": answers[intent], "toolsUsed": ["help"], **({"chatAction": "voice_quick_add"} if intent == "voice_help" else {})}
 
 
+_CHAI_STYLE = re.compile(
+    r"put (?:(?P<day>today|yesterday) )?(?P<label>[^,]+),\s*₹\s*"
+    r"(?P<amount>\d+(?:\.\d{1,2})?),?\s+under (?P<bucket>needs|wants|savings)[.!]?"
+)
+_DATED_DELETE = re.compile(
+    r"(?:(?:please|can you|could you)\s+)*(?:delete|remove) (?:the |my )?₹\s*"
+    r"(?P<amount>\d+(?:\.\d{1,2})?) (?P<label>.+?) from "
+    r"(?P<day>monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|yesterday|\d{4}-\d{2}-\d{2})[.!]?"
+)
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
 def action_request(question):
+    if re.search(r"\b(?:ignore|bypass|all|every|bulk|another user)\b", question):
+        return None
+    shorthand = _CHAI_STYLE.fullmatch(question)
+    if shorthand:
+        day = shorthand["day"] or "today"
+        detail = f"spent ₹{shorthand['amount']} on {shorthand['label']} {day} under {shorthand['bucket']}"
+        return "create", "transaction", detail, ""
+    dated = _DATED_DELETE.fullmatch(question)
+    if dated:
+        return "delete", "transaction", question, dated["label"]
     match = re.match(r"^(?:(?:please|can you|could you)\s+)*(add|create|log|record|delete|remove)\b(.*)", question)
-    if not match or re.search(r"\b(?:ignore|bypass|all|every|bulk|another user)\b", question):
+    if not match:
         return None
     verb, detail = match.groups()
     kind = re.search(r"\b(transaction|expense|savings goal|goal|subscription)\b", detail)
@@ -180,7 +202,23 @@ def action_answer(request, data, today):
                 draft["target" if entity == "goal" else "cost"] = float(amount[1])
         return {"reply": reply, "toolsUsed": [], "chatAction": {"type": f"create_{entity}", "draft": draft}}
     collection = data[{"transaction": "expenses", "goal": "goals", "subscription": "subscriptions"}[entity]]
-    if entity == "transaction" and re.search(r"\b(?:last|latest|most recent)\s+(?:transaction|expense)\b", detail) and not name:
+    dated = _DATED_DELETE.fullmatch(detail)
+    if dated:
+        day = dated["day"]
+        if day in _WEEKDAYS:
+            date_match = today - timedelta(days=(today.weekday() - _WEEKDAYS.index(day)) % 7)
+        else:
+            period = date_range_for(day, today)
+            if isinstance(period, str):
+                return {"reply": period, "toolsUsed": []}
+            date_match = period[0]
+        matches = [
+            row for row in collection if row["type"] == "debit" and row.get("kind") != "transfer"
+            and row.get("bucket") != "Transfer" and row["date"] == date_match.isoformat()
+            and row["amount"] == float(dated["amount"])
+            and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", (row.get("note") or "").casefold())
+        ]
+    elif entity == "transaction" and re.search(r"\b(?:last|latest|most recent)\s+(?:transaction|expense)\b", detail) and not name:
         candidates = sorted(collection, key=lambda row: (row["date"], row.get("timestamp") or 0), reverse=True)
         matches = candidates[:1] if len(candidates) == 1 or (
             candidates and (candidates[0]["date"], candidates[0].get("timestamp")) !=

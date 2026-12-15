@@ -168,7 +168,7 @@ def subscription_answer(data, today, args):
     return f"{today:%B %Y}: {rupees(sum(sub['cost'] for sub in subscriptions))} monthly. {listing}."
 
 
-def goal_answer(data, today, args, *, trace=None):
+def goal_answer(data, today, args, *, trace=None, card_data=None):
     goals = data["goals"]
     name = args.get("name", "").strip().casefold()
     question = args.get("goal_question", "")
@@ -225,6 +225,10 @@ def goal_answer(data, today, args, *, trace=None):
             f"({card['percentComplete']}%), with {rupees(max(0, target - card['accumulated']))} left. "
             f"You've recorded {rupees(saved)} in contributions; the card also includes planned allocations."
         )
+    if card_data is not None:
+        balance = card["accumulated"] if profile else saved
+        card_data.update(name=safe_label(goal["name"]), target=target, balance=balance,
+                         contributed=saved, remaining=max(0, target - balance))
     deadline_months = args.get("deadline_months")
     if deadline_months is not None:
         if type(deadline_months) is not int or not 1 <= deadline_months <= 120:
@@ -234,6 +238,9 @@ def goal_answer(data, today, args, *, trace=None):
         def monthly(amount):
             return (Decimal(str(amount)) / deadline_months).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
         required = monthly(remaining)
+        if card_data is not None:
+            card_data.update(months=deadline_months, monthly=float(required),
+                             cardMonthly=float(monthly(card_data["remaining"])))
         detail = (f"{rupees(target)} target minus {rupees(saved)} recorded leaves {rupees(remaining)}. "
                   f"{rupees(remaining)} ÷ {period} = {rupees(required)} per month, rounded up to the next paisa.")
         answer = (f"To reach {safe_label(goal['name'])} in {period}, put aside {rupees(required)} per month "

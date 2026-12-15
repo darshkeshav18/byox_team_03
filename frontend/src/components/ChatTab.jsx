@@ -12,6 +12,30 @@ const ADMIN_CHIPS = ['How much is left in my Wants budget?', 'How much did I spe
 const TOOL_LABELS = { spending: 'Spending', merchant_spending: 'Merchant ledger matches', budget: 'Budget', subscriptions: 'Subscriptions', goals: 'Savings goals', help: 'App help', transactions: 'Your ledger', sql: 'Your ledger', health_score: 'Financial Health Score', accounts: 'Accounts', transfers: 'Transfers' };
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
+export function GoalProgressCard({ goal, reply }) {
+  const { name, target, balance, contributed, remaining, months, monthly, cardMonthly } = goal;
+  const percent = target > 0 ? Math.min(100, Math.max(0, balance / target * 100)) : 0;
+  return (
+    <section className="chat-card chat-card-goals">
+      <strong>{months ? `Save ${INR.format(cardMonthly)} per month` : name}</strong>
+      <p>{reply}</p>
+      <progress aria-label={`${name} progress`} max="100" value={percent} />
+      <small>{INR.format(balance)} on goal card · {INR.format(remaining)} left</small>
+      <dl>
+        <dt>Goal target</dt><dd>{INR.format(target)}</dd>
+        <dt>Recorded contributions</dt><dd>{INR.format(contributed)}</dd>
+        {months && <>
+          <dt>Monthly plan using goal card</dt>
+          <dd>{INR.format(remaining)} ÷ {months} = {INR.format(cardMonthly)}</dd>
+          {monthly !== cardMonthly && <>
+            <dt>Monthly plan using contributions only</dt><dd>{INR.format(monthly)}</dd>
+          </>}
+        </>}
+      </dl>
+    </section>
+  );
+}
+
 export function CategoryEditCard({ edit, active, busy, onAction }) {
   return (
     <div className="chat-composer-meta">
@@ -201,7 +225,7 @@ export default function ChatTab({
                     </span>
                   )}
                   <div className={`chat-bubble ${isUser ? 'user' : 'assistant'}`}>
-                    {cardTopic ? (
+                    {msg.goalCard ? <GoalProgressCard goal={msg.goalCard} reply={msg.content} /> : cardTopic ? (
                       <section className={`chat-card chat-card-${cardTopic}`}>
                         <strong>{TOOL_LABELS[cardTopic] || 'Investments'}</strong>
                         <p>{msg.content}</p>

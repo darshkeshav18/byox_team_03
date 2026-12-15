@@ -3688,3 +3688,24 @@ main.chat-mode-main {
 .chat-card-form form { display: grid; gap: 0.65rem; }
 .chat-card-form .input-group { min-width: 0; margin: 0; }
 .chat-card-form .modal-actions { flex-wrap: wrap; }
+
+.chat-card-goals progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.65rem;
+  margin-block: 0.75rem 0.35rem;
+  accent-color: var(--chat-card-accent);
+}
+
+.chat-card-goals dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem 0.75rem;
+  margin-block-end: 0;
+}
+
+.chat-card-goals dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 600;
+}

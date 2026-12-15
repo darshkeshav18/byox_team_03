@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import monotonic
 
 import httpx
@@ -131,6 +131,11 @@ def test_vacation_goal_deadline_direct_and_after_clarification(client_and_db, mo
             result = chat(client, owner, receipt, prompt, history).json()
             assert "₹6,991.67 per month" in result["reply"]
             assert "₹3,666.67" in result["reply"]
+            assert result["goalCard"] == {
+                "name": "Vacation Saving Goal", "target": 30000, "balance": 19000,
+                "contributed": 9025, "remaining": 11000, "months": 3,
+                "monthly": 6991.67, "cardMonthly": 3666.67,
+            }
             step = next(s for s in result["executionTrace"] if s["label"] == "Calculated monthly savings for your deadline")
             assert "₹20,975 ÷ 3 months = ₹6,991.67" in step["detail"]
     finally:
@@ -223,5 +228,41 @@ def test_demo_trace_identifies_the_provider_and_masks_values(client_and_db, monk
         assert provider_step["detail"] == "Returned a usable proposal."
         query = next(step["query"] for step in trace if "query" in step)
         assert "SELECT" in query and "Needs" not in query
+    finally:
+        get_settings.cache_clear()
+
+def test_chai_draft_and_taxi_deletion_preview(client_and_db, monkeypatch):
+    client, sessions = client_and_db
+    monkeypatch.setenv("LLM_PROVIDER", "hybrid")
+    monkeypatch.setenv("CHAT_EDIT_ENABLED", "true")
+    get_settings.cache_clear()
+    owner = admin(client, sessions, "ride_owner")
+    admin(client, sessions, "other_rider")
+    receipt = grant(client, owner, "")
+    today = datetime.now(IST).date()
+    friday = today - timedelta(days=(today.weekday() - 4) % 7)
+
+    def ride(key, day, amount):
+        return Transaction(external_id=key, amount=amount, bucket="Needs", category="Transport",
+                           note="Taxi ride", txn_type="debit", txn_date=day.isoformat())
+
+    try:
+        with sessions.begin() as db:
+            user = db.query(User).filter_by(username="ride_owner").one()
+            user.transactions.extend([ride("match", friday, 250), ride("wrong-date", friday - timedelta(days=1), 250),
+                                      ride("wrong-amount", friday, 260)])
+            other_user = db.query(User).filter_by(username="other_rider").one()
+            other_user.transactions.append(ride("other", friday, 250))
+        draft = chat(client, owner, receipt, "Put today's chai, ₹20, under Needs").json()["chatAction"]["draft"]
+        assert (draft["amount"], draft["note"], draft["bucket"], draft["date"]) == (20, "chai", "Needs", today.isoformat())
+        prompt = "Delete the ₹250 taxi from Friday"
+        result = chat(client, owner, receipt, prompt).json()["chatAction"]
+        with sessions.begin() as db:
+            assert db.query(Transaction).filter_by(ledger_id=result["id"]).one().external_id == "match"
+            user = db.query(User).filter_by(username="ride_owner").one()
+            user.transactions.append(ride("duplicate", friday, 250))
+        assert "chatAction" not in chat(client, owner, receipt, prompt).json()
+        with sessions() as db:
+            assert db.query(Transaction).count() == 5
     finally:
         get_settings.cache_clear()

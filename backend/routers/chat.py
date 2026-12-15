@@ -344,6 +344,7 @@ def _execute_read_skill(proposal, db, user, receipt, message, today, local, trac
     if tool in {"greeting", "refusal"}:
         return {"reply": ("Hello! What would you like to check in MoneyWise?" if tool == "greeting"
                           else "I can only help with your own MoneyWise finances and app help."), "toolsUsed": []}
+    goal_card = {}
     if tool == "help":
         answers = search_help(redact(message))
         reply = answers[0]["answer"] if answers else "Which MoneyWise screen would you like help with?"
@@ -377,8 +378,11 @@ def _execute_read_skill(proposal, db, user, receipt, message, today, local, trac
             elif tool in {"goals", "subscriptions", "budget"}:
                 args.update({key: value for key, value in local_args.items() if value not in (None, "")})
         data = get_user_data(user, db).model_dump(include={"profile", "expenses", "goals", "subscriptions", "accounts"})
-        reply = TOOLS[tool](data, today, args, trace=trace) if tool in {"budget", "goals"} else TOOLS[tool](data, today, args)
-    return {"reply": reply[:600], "toolsUsed": [tool]}
+        if tool == "goals":
+            reply = TOOLS[tool](data, today, args, trace=trace, card_data=goal_card)
+        else:
+            reply = TOOLS[tool](data, today, args, **({"trace": trace} if tool == "budget" else {}))
+    return {"reply": reply[:600], "toolsUsed": [tool], **({"goalCard": goal_card} if goal_card else {})}
 
 
 class CategoryActionRequest(SearchIndexRequest):
@@ -641,6 +645,7 @@ def _chat_impl(payload, current_user, db, trace):
         raise ApiError(503, BUSY_MESSAGE) from None
 
     tools_used = []
+    goal_card = {}
     mode = chat_text_mode(current_user, settings) if free else ""
     quota_exhausted = False
     try:
@@ -694,7 +699,10 @@ def _chat_impl(payload, current_user, db, trace):
                     for field in ("start", "end"):
                         if field in arguments:
                             arguments[field] = date.fromisoformat(arguments[field])
-                reply = handler(data, today, arguments, trace=trace) if request.name in {"budget", "goals"} else handler(data, today, arguments)
+                if request.name == "goals":
+                    reply = handler(data, today, arguments, trace=trace, card_data=goal_card)
+                else:
+                    reply = handler(data, today, arguments, **({"trace": trace} if request.name == "budget" else {}))
             tools_used.append(request.name)
             if mode and not skills_enabled and reply and len(reply) <= 565:
                 snippets = []
@@ -737,4 +745,5 @@ def _chat_impl(payload, current_user, db, trace):
     if trace is not None and skills_enabled:
         trace.append({"label": "Used the local fallback", "detail": "MoneyWise handled the request without relying on a model proposal."})
     reply = reply.strip() or "Try asking about spending, budgets, subscriptions, or savings goals."
-    return {"reply": reply if len(reply) <= 600 else reply[:599] + "…", "toolsUsed": tools_used}
+    return {"reply": reply if len(reply) <= 600 else reply[:599] + "…", "toolsUsed": tools_used,
+            **({"goalCard": goal_card} if goal_card and "goals" in tools_used else {})}
