@@ -2096,7 +2096,13 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   }
 
   main .card { min-width: 0; padding: var(--phone-card-padding); }
+  main .grand-balance-card { padding: var(--phone-card-padding) !important; }
   main .btn { min-height: 44px; padding: 0.4rem 0.65rem; }
+  .balance-actions { flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+  .balance-actions .btn { flex: 1 1 8rem !important; min-width: 0; white-space: normal; }
+  .txn-left, .txn-details, .account-switcher-left, #dash-account-switcher { min-width: 0; }
+  .txn-details, .txn-right { overflow-wrap: anywhere; }
+  #dash-account-switcher { max-width: 100%; }
   .mobile-top-header .btn-icon, .mobile-close-btn { min-width: 44px; min-height: 44px; }
   .mobile-top-header svg, .mobile-close-btn svg { width: 1.15rem; height: 1.15rem; }
   .mobile-brand { min-width: 0; }
