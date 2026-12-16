@@ -77,6 +77,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
 
         val settings = webView.settings
+        // Use the page's device-width viewport and keep pinch zoom available.
+        settings.useWideViewPort = true
+        settings.textZoom = 100
+        settings.setBuiltInZoomControls(true)
+        settings.displayZoomControls = false
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
