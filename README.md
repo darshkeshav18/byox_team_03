@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Container-Docker-2496ed?style=for-the-badge&logo=docker&logoColor=white" alt="Docker">
 </p>
 
-**MoneyWise** is a full-stack personal finance, budget allocation, and wealth-tracking platform built around a customizable **50/30/20 engine** (*Needs / Wants / Savings*). It includes a responsive React dashboard, server-generated **PDF** and **PPTX** financial audit reports, an anonymized RBAC admin insights console, and a slim native **Android companion app** that captures bank SMS & notifications in real time.
+**MoneyWise** is a full-stack personal finance, budget allocation, and wealth-tracking platform built around a customizable **50/30/20 engine** (*Needs / Wants / Savings*). It includes a responsive React dashboard with multi-account & credit-card tracking, an AI Assistant, Voice Quick-Add, a weighted `0–100` Financial Health Score, server-generated **PDF** and **PPTX** audit reports, an anonymized RBAC admin insights console, and a slim native **Android companion app** that captures bank SMS & notifications in real time.
 
 > This repository is a **Python (FastAPI + SQLAlchemy + React)** rewrite of the original Express/Vanilla-JS [Money_wise](https://github.com/darshkeshav18/Money_wise) application, preserving every feature, calculation, report layout, and companion UX.
 
@@ -24,7 +24,7 @@
 - **Web App:** [byox-team-03.vercel.app](https://byox-team-03.vercel.app/) *(supports offline **Guest Mode** for instant exploration without creating an account)*
 - **Android APK:** [Latest GitHub Releases](https://github.com/darshkeshav18/byox_team_03/releases)
 
-The website and the Android companion share the same live app. Sign in to sync captured payments. The **AI Assistant** currently answers questions for approved admins after consent. Signed-in non-admins see the preview, and guests see a sign-in prompt.
+The website and the Android companion share the same live app. Sign in to sync captured payments, manage accounts, and use the **AI Assistant** (available to any signed-in user after 18+ AI consent; guests see a sign-in prompt).
 
 ---
 
@@ -88,22 +88,24 @@ Android requires a matching signing certificate to install over an existing copy
 ### Web Application (`frontend/`, `backend/`)
 - **Custom 50/30/20 Engine:** Auto-balancing *Needs / Wants / Savings* sliders tailored to your profession profile (*Salaried, Freelancer, Business Owner, Student, or Others*), plus real-time daily spending allowance recommendations.
 - **Smart Threshold Alerts:** In-app warning banners, toast notifications, and native notification hooks across `30%–100%` bucket usage thresholds and upcoming subscription renewals.
-- **Transactions & Uncategorized Resolver:** Full ledger with filtering by transaction type, bucket, and category, custom subcategories, recurring expense toggles, balance masking, and quick-classification of auto-captured transactions.
-- **Automatic categorization** applies confident rules to captured bank SMS and notification payments. Unclear captures are saved for review. A user-selected category takes priority, and **Remember for future payments** lets signed-in users save merchant-specific choices.
-- **AI Assistant** covers spending, remaining budget and pace, subscriptions, goals, same-days comparisons, and in-app help. It can ask for a budget or carry one through a related follow-up. Merchant totals are available for reliably labelled, indexed payments. MoneyWise calculates figures from the signed-in account's data.
-- **Chat limits** default to 30 messages per rolling minute and 30 per IST day for each account. Gemini calls use a separate allowance. The live deployment can use the local classifier and calculations with Gemini disabled.
+- **Multi-Account Support, Credit Cards & Transfers (`Accounts`):** Track savings, current, credit card, and wallet accounts independently (`AccountsTab` / `AccountModal`), detect bank & last-4 digits from SMS, update balances from `"Avl Bal"` messages, toggle `includeInBudget` / `includeInBalance` per account, merge duplicate accounts, and classify credit-card bill payments and own-account transfers as **Transfers** (excluded from 50/30/20 spending totals, analytics, and alerts, with one-click flip/confirm actions in the Ledger).
+- **Financial Health Score (`0–100`):** Computes a weighted score across savings rate, bucket compliance, spend stability, subscription load, and outlier control (`health_score.py`), paired with a **6-Month Score Trend** chart in Spend Analytics (`/api/analytics/health-score`).
+- **Voice Quick-Add (`VoiceQuickAddModal`):** Speak or type natural phrases (e.g., *"₹120 for autos"*, *"spent 250 on lunch"*) via the Web Speech API to auto-fill amount, bucket, subcategory, date, note, and account.
+- **Transactions, Auto-Categorization & Uncategorized Resolver:** Full ledger with filtering by account, transaction type (`Expenses`, `Income`, `Transfers`), bucket, and category; custom subcategories; balance masking; automatic categorization for confident bank captures; and **Remember for future payments** merchant memory.
+- **AI Assistant (`AI Assistant` tab):** Signed-in users (with 18+ AI consent) can ask read-only questions about spending, remaining budget and pace, accounts, transfers, Health Score, subscriptions, goals, merchant totals, and in-app navigation, plus preview and confirm **in-chat bucket/category edits** (`PATCH /api/transactions/{ledger_id}/category`). Replaced `Settings` in the mobile bottom bar (`Settings` remains in the top-left menu and desktop sidebar).
+- **Chat Limits & Privacy Modes:** Defaults to 30 messages per rolling minute and 30 per IST day per account. Supports keyless local fallback (`LLM_PROVIDER=fake`) as well as configured Gemini/Groq/Ollama routing without storing or sharing full account numbers.
 - **Subscriptions Tracker:** Tracks OTT and recurring bills (`Netflix`, `Spotify`, `Prime Video`, etc.), merges recurring ledger items, flags forgotten subscriptions (`> 30` days), and alerts before due dates.
 - **Savings Goals & Investments:** Split-linked savings goals with ETA calculations and contribution injections, plus `Chart.js` asset allocation tracking across canonical asset classes and 12% CAGR 5-year projections.
 - **Spend Analytics:** Interactive `Chart.js` visualizations comparing actual vs. target allocation, subcategory spending, 3-month MoM trends, top 3 categories, and food-delivery metrics.
 - **Monthly Wealth Audit & Exports:** Compliance scoring (`COMPLIANT` / `WARNING` / `NON-COMPLIANT`), browser print-to-PDF (`@media print`), and server-generated **ReportLab PDF** passbook statements + **python-pptx** `.pptx` presentations using short-lived 60-second `dl_token` links.
-- **Offline Guest Mode & 9-Step Tour:** Interactive 9-step walkthrough tour across every tab and zero-network local Guest Mode backed by `localStorage`.
+- **Offline Guest Mode, Bug Reports & Security Hardening:** Interactive 9-step walkthrough tour, zero-network local Guest Mode (`localStorage`), rate-limited **Report a Bug** feedback flow (`/api/feedback/bugs`), dedicated `/privacy`, `/terms`, and 404 routes (`LegalPage`, `NotFoundPage`), React `ErrorBoundary`, and strict OWASP security headers/CSP in `backend/main.py`.
 - **Admin Console (`/admin`):** Role-protected (`require_admin`) platform analytics view covering aggregate user demographics and non-admin spend totals.
 
 ### Native Android Companion App (`android/`)
 - **Thin WebView Shell & Encrypted Auth (`MainActivity.kt`, `ApiClient.kt`):** Hosts the deployed app over HTTPS with `AndroidBridge`, stores the session JWT in hardware-backed `EncryptedSharedPreferences`, supports `DownloadManager` PDF/PPTX downloads via `?dl_token=...`, and shows cold-start loading and retry states.
 - **Instant Offline Overlay (`QuickPeek.kt`, `OverlayService.kt`):** Evaluates `autoSkipPatterns` (*interest, refund, reversal, cashback*), filters traps (*OTPs, promos, declines, balance alerts*), and pops up `"₹<amount> spent"` offline with `Need / Want / Savings` quick buttons and 5-second auto-dismiss.
-- **Offline Queue & WorkManager Sync (`SmsReceiver.kt`, `NotifListenerService.kt`, `SyncWorker.kt`):** Captures bank SMS/notifications (`SBI`, `HDFC`, `Canara`, `Union Bank / Vyom`, `SuperMoney`), queues raw captures offline in `SharedPreferences` (`MoneyWiseQueuePrefs`), preserves queued items across `401` expiry for seamless upload after re-login, and uploads via `WorkManager` with exponential backoff to FastAPI `/api/ingest`.
-- **Authoritative Server Parsing & Alerts:** All 5 bank parsers, two-stage deduplication (`capture_id` + 5-second capture-timestamp window via `capture_aliases`), and `savings_warning` budget threshold alerts execute on the backend.
+- **Offline Queue & WorkManager Sync (`SmsReceiver.kt`, `NotifListenerService.kt`, `SyncWorker.kt`):** Captures bank SMS/notifications, queues raw captures offline in `SharedPreferences` (`MoneyWiseQueuePrefs`), preserves queued items across `401` expiry for seamless upload after re-login, and uploads via `WorkManager` with exponential backoff to FastAPI `/api/ingest`.
+- **Authoritative Server Parsing, Multi-Account & Alerts:** Backend `bank_parsers.py` parses 6 banks (**SBI**, **HDFC**, **Axis**, **Canara**, **Union Bank / Vyom**, **SuperMoney**), extracts bank + card/account last-4 + `"Avl Bal"`, auto-creates new accounts (`needsSetup`) or pairs transfers, enforces per-account 5-second deduplication (`capture_id` + `capture_aliases`), and returns `savings_warning` threshold alerts.
 
 ---
 
@@ -125,9 +127,9 @@ byox_team_03/
 │       ├── sync/SyncWorker.kt   # WorkManager retry & savings_warning SMS/notifications
 │       └── MainActivity.kt      # WebView host, cold-start UI, AndroidBridge & DownloadManager
 ├── backend/
-│   ├── alembic/                 # Alembic migration env & baseline 0001_initial.py
-│   ├── routers/                 # FastAPI routers (auth, user_data, ingest, budgets, goals, subs, reports, admin)
-│   ├── services/                # Bank parsers, 50/30/20 math, subscriptions, PDF & PPTX generators
+│   ├── alembic/                 # Alembic migrations (0001_initial.py -> 0008_bug_reports.py)
+│   ├── routers/                 # FastAPI routers (accounts, admin, analytics, auth, budgets, categorization, chat, feedback, goals, ingest, reports, subscriptions, transactions, user_data)
+│   ├── services/                # Bank parsers, transfer detector, categorizer, chat, health score, rate limiting, 50/30/20 math, PDF & PPTX generators
 │   ├── cli.py                   # promote-admin / demote-admin CLI (direct/unpooled DB URL)
 │   ├── database.py              # Engine (SQLite / Postgres / Neon PgBouncer), safety checks
 │   ├── main.py                  # FastAPI app, API routes first + same-origin SPA fallback
@@ -237,10 +239,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `POST` | `/api/auth/login` | Public | Verify credentials and return JWT |
 | `GET` | `/api/user/data` | Bearer JWT | Fetch user profile, transactions, investments, subscriptions, goals, and preferences |
 | `POST` | `/api/user/data` | Bearer JWT | Save profile and preferences plus explicit ledger creates, edits, and deletes with row-version checks |
-| `PUT` / `DELETE` | `/api/chat/consent` | Eligible signed-in user | Grant or withdraw AI Assistant consent |
-| `POST` | `/api/chat` | Eligible signed-in user with consent | Answer a read-only MoneyWise question |
-| `POST` | `/api/transaction/add` | Bearer JWT | Add or 5s-dedupe a transaction from web quick-add |
-| `POST` | `/api/ingest` | Bearer JWT | Authoritative Android SMS/notification parser, 2-stage dedupe & `savings_warning` |
+| `GET` / `POST` | `/api/accounts` | Bearer JWT | List or create bank/card/wallet accounts (`last4` masked) |
+| `PATCH` / `POST` | `/api/accounts/{id}`, `/{target_id}/merge`, `/{id}/deactivate` | Bearer JWT | Rename, toggle budget/balance flags, merge duplicates, or deactivate accounts |
+| `PUT` / `DELETE` | `/api/chat/consent` | Signed-in user | Grant or withdraw 18+ AI Assistant consent |
+| `POST` | `/api/chat`, `/api/chat/search/index`, `/api/chat/search` | Signed-in user with consent | Answer MoneyWise questions and manage keyword search indexing |
+| `PATCH` | `/api/transactions/{ledger_id}/category` | Signed-in user with consent | Confirm or cancel an AI Assistant bucket/category change |
+| `POST` / `PATCH` | `/api/transaction/add`, `/api/transactions/{id}/kind`, `/transfers/confirm` | Bearer JWT | Web quick-add, flip `transfer`/`expense`/`income` kind, or confirm/dismiss transfer pairs |
+| `POST` | `/api/ingest` | Bearer JWT | Authoritative Android SMS/notification parser, account matching, dedupe & `savings_warning` |
+| `GET` / `POST` | `/api/categorization/suggestions`, `/api/categorization/remember` | Bearer JWT | Read-only category suggestions (`Auto`) and per-merchant preference memory |
+| `GET` | `/api/analytics/health-score` | Bearer JWT | Compute weighted `0–100` Financial Health Score & 6-month trend |
 | `GET` | `/api/budgets/summary` | Bearer JWT | Unified `effective_income` 50/30/20 dashboard, audit, and investment metrics |
 | `PUT` | `/api/budgets/splits` | Bearer JWT | Update income and 50/30/20 allocation percentages |
 | `POST` | `/api/budgets/splits/normalize` | Public | Compute auto-balanced 50/30/20 slider values |
@@ -249,6 +256,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `POST` | `/api/report/token` | Bearer JWT | Issue a single-purpose 60-second `dl_token` for report downloads |
 | `GET` | `/api/report/pdf` | Bearer JWT or `?dl_token=` | Generate multi-page dark ReportLab PDF financial statement |
 | `GET` | `/api/report/pptx` | Bearer JWT or `?dl_token=` | Generate 3-slide 16:9 PowerPoint (`.pptx`) monthly wealth audit |
+| `POST` / `GET` | `/api/feedback/bugs` | Optional / Admin JWT | Rate-limited user bug report submission and admin list |
 | `GET` | `/api/admin/analytics` | Admin JWT | Non-admin aggregated platform analytics (`403` for standard users) |
 | `GET` | `/api/meta/constants` | Public | Canonical `INVESTMENT_ASSET_TYPES`, bucket categories & threshold levels |
 | `GET` | `/health` | Public | Database connectivity and application health check |
@@ -283,7 +291,7 @@ MoneyWise supports **two production deployment paths** sharing the same React + 
 
 ### Publishing the Android APK via GitHub Actions
 
-1. Review and merge the app changes into `main`. In Vercel, check that the production deployment is **Ready** and serves the merged commit. Before publishing the APK, verify chat as an admin and test a fresh supported bank capture on a phone. Automatic categorization uses the captured data, and remembered merchant preferences require Alembic revision `0005_merchant_preferences`.
+1. Review and merge the app changes into `main`. In Vercel, check that the production deployment is **Ready** and serves the merged commit. Verify signed-in AI Assistant flows and test a fresh supported bank capture on a phone. Remembered merchant preferences, in-chat category edits, multi-account tracking, and bug reports require running Alembic migrations through head (`0008_bug_reports`).
 2. Check the GitHub Actions repository variable `MONEYWISE_URL` under **Settings → Secrets and variables → Actions → Variables**. It supplies the HTTPS dashboard and capture API URL baked into the APK. Use the live production origin, such as `https://byox-team-03.vercel.app`.
 3. Open **Actions → Build Android APK → Run workflow**, select `main`, and start the build. The workflow also runs automatically when a push to `main` touches Android files or the shared bank parser fixture. It runs Android unit tests, builds the HTTPS-only `app-debug.apk`, and publishes it under a tag containing the date, commit, and run number. [Workflow](.github/workflows/build-apk.yml)
 4. Check **Releases** for the APK and verify that the tag points to the tested commit. Update the release title and notes to describe the features, access rules, and install steps. The tag identifies a source snapshot. The APK's displayed Android version comes from Gradle.
