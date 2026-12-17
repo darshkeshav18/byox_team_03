@@ -61,7 +61,7 @@ class PreferencesSchema(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     notifications: NotificationPreferencesSchema = Field(default_factory=NotificationPreferencesSchema)
-    darkMode: bool = True
+    darkMode: bool = False
     showTooltips: bool = True
     tourCompleted: bool = False
     hideBalance: bool = False

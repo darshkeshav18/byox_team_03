@@ -85,7 +85,7 @@ const TAB_TITLES = {
 
 const DEFAULT_PREFS = {
   notifications: { overspend: true, renewal: true, goals: true, phoneNumber: '' },
-  darkMode: true,
+  darkMode: false,
   showTooltips: true,
   tourCompleted: false,
   hideBalance: false,
@@ -197,7 +197,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    const isDark = preferences?.darkMode !== false;
+    const isDark = preferences?.darkMode === true;
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
   }, [preferences?.darkMode]);
 
@@ -478,7 +478,7 @@ export default function App() {
       setSelectedAccountId('all');
       setSubscriptions([]);
       setGoals([]);
-      const initPrefs = { ...DEFAULT_PREFS, darkMode: preferences?.darkMode !== false };
+      const initPrefs = { ...DEFAULT_PREFS, darkMode: preferences?.darkMode === true };
       setPreferences(initPrefs);
       persistLocal({ user: nextUser, expenses: [], accounts: [], subscriptions: [], goals: [], preferences: initPrefs });
       notifyLoginSuccess(res.access_token);
@@ -490,7 +490,7 @@ export default function App() {
 
   const handleGuest = () => {
     const nextUser = { loggedIn: true, username: 'Guest User', isGuest: true };
-    const initPrefs = { ...DEFAULT_PREFS, darkMode: preferences?.darkMode !== false };
+    const initPrefs = { ...DEFAULT_PREFS, darkMode: preferences?.darkMode === true };
     setStoredToken('');
     setToken('');
     setUser(nextUser);
@@ -536,7 +536,7 @@ export default function App() {
   };
 
   const handleToggleTheme = async () => {
-    const nextPrefs = { ...preferences, darkMode: !(preferences?.darkMode !== false) };
+    const nextPrefs = { ...preferences, darkMode: !(preferences?.darkMode === true) };
     showToast(nextPrefs.darkMode ? 'Dark theme' : 'Light theme', 'info');
     await commitFinanceData({ nextPreferences: nextPrefs });
   };
@@ -1395,7 +1395,7 @@ export default function App() {
           onClose={() => setSidebarOpen(false)}
           username={user.username}
           profession={profile.profession}
-          darkMode={preferences?.darkMode !== false}
+          darkMode={preferences?.darkMode === true}
           onToggleTheme={handleToggleTheme}
           onLogout={handleLogout}
           onOpenBugReport={() => setBugModalOpen(true)}
@@ -1535,7 +1535,7 @@ export default function App() {
               expenses={expenses}
               accounts={accounts}
               assetTypes={assetTypes}
-              darkMode={preferences?.darkMode !== false}
+              darkMode={preferences?.darkMode === true}
               onAddInvestment={handleAddInvestment}
               onDeleteAssetHolding={handleDeleteAssetHolding}
               activeTourStep={tourStep}
@@ -1549,7 +1549,7 @@ export default function App() {
               expenses={expenses}
               accounts={accounts}
               subscriptions={subscriptions}
-              darkMode={preferences?.darkMode !== false}
+              darkMode={preferences?.darkMode === true}
               activeTourStep={tourStep}
               onDismissTourStep={handleDismissTourStep}
             />

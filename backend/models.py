@@ -143,7 +143,7 @@ class UserPreferences(Base):
     notify_renewal: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     notify_goals: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     phone_number: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-    dark_mode: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    dark_mode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     show_tooltips: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     tour_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     hide_balance: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
