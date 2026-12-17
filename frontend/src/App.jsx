@@ -202,6 +202,54 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
   }, [preferences?.darkMode]);
 
+  // Keep mobile keyboard visibility synchronized so fixed bottom nav never covers active inputs
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
+    let baseHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    let blurTimer = null;
+
+    const isTextEditable = (el) => {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'TEXTAREA') return true;
+      if (tag !== 'INPUT') return false;
+      const inputType = (el.getAttribute('type') || 'text').toLowerCase();
+      return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'hidden'].includes(inputType);
+    };
+
+    const syncKeyboardState = () => {
+      const isNarrow = window.innerWidth <= 768;
+      const vvHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      if (vvHeight > baseHeight) baseHeight = vvHeight;
+      const viewportShrunk = (baseHeight - vvHeight) > 120;
+      const inputFocused = isTextEditable(document.activeElement);
+      const open = Boolean(isNarrow && (inputFocused || viewportShrunk));
+      document.body.classList.toggle('keyboard-open', open);
+      if (vvHeight > 0) {
+        document.documentElement.style.setProperty('--vv-height', `${Math.round(vvHeight)}px`);
+      }
+    };
+
+    const scheduleSync = () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(syncKeyboardState, 60);
+    };
+
+    syncKeyboardState();
+    document.addEventListener('focusin', syncKeyboardState);
+    document.addEventListener('focusout', scheduleSync);
+    window.addEventListener('resize', scheduleSync);
+    window.visualViewport?.addEventListener('resize', syncKeyboardState);
+    return () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      document.removeEventListener('focusin', syncKeyboardState);
+      document.removeEventListener('focusout', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      window.visualViewport?.removeEventListener('resize', syncKeyboardState);
+      document.body.classList.remove('keyboard-open');
+    };
+  }, []);
+
   useEffect(() => {
     const onPop = () => {
       if (window.location.pathname === '/admin.html') {

@@ -183,6 +183,18 @@ export default function ChatTab({
   return (
     <div id="tab-chat" className="tab-content active chat-tab-root">
       <div className="chat-shell">
+        {canChat && (
+          <div className="chat-consent-bar">
+            <span className="chat-consent-status">AI Assistant enabled on this device</span>
+            <button
+              type="button"
+              className="chat-consent-withdraw"
+              onClick={() => { setAdult(false); onChatConsent(false); }}
+            >
+              Withdraw AI consent
+            </button>
+          </div>
+        )}
         {isWelcomeState ? (
           <div id="chat-welcome-state" className="chat-welcome-state">
             <h2 className="chat-welcome-heading">
@@ -294,7 +306,6 @@ export default function ChatTab({
         )}
 
         <div className="chat-composer-dock">
-          {canChat && <button type="button" className="btn btn-outline" onClick={() => { setAdult(false); onChatConsent(false); }}>Withdraw AI consent</button>}
           {canChat && chatFailure && (
             <div role="status" className="chat-composer-meta">
               <span>{chatFailure.error}</span>
