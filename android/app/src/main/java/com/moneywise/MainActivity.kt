@@ -32,8 +32,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.moneywise.api.ApiClient
 import com.moneywise.permissions.PermissionHelper
 import com.moneywise.sync.SyncWorker
@@ -94,24 +94,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.parseColor("#F1F5F9")
-        window.navigationBarColor = Color.parseColor("#F1F5F9")
-
         val rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#F1F5F9"))
-        }
-
-        WindowInsetsControllerCompat(window, rootLayout).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
-
-        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime(),
-            )
-            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-            WindowInsetsCompat.CONSUMED
         }
 
         webView = WebView(this)
@@ -128,6 +112,20 @@ class MainActivity : AppCompatActivity() {
         rootLayout.addView(loadingOverlay)
         rootLayout.addView(errorOverlay)
         setContentView(rootLayout)
+
+        window.statusBarColor = Color.parseColor("#F1F5F9")
+        window.navigationBarColor = Color.parseColor("#F1F5F9")
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime(),
+            )
+            v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
 
         val settings = webView.settings
         // Use the page's device-width viewport and keep pinch zoom available.
