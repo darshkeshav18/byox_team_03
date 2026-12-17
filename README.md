@@ -1,4 +1,4 @@
-<h1 align="center">MoneyWise: Personal Wealth &amp; 50/30/20 Engine</h1>
+<h1 align="center">MoneyWise: Personal Wealth &amp; Manager</h1>
 
 <p align="center">
   <strong>Spend Smarter. Save Faster. Accumulate Wealth.</strong>
