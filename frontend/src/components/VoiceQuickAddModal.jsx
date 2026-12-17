@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Mic, MicOff, Sparkles, X } from 'lucide-react';
+import { hasNativeVoiceInput, startNativeVoiceInput } from '../bridge/androidBridge.js';
 import { DEFAULT_CATEGORIES_MAPPING } from '../lib/constants.js';
 import { getSpeechRecognitionCtor, parseVoiceExpense } from '../lib/voiceParser.js';
 
@@ -40,7 +41,9 @@ export default function VoiceQuickAddModal({
   const [parseError, setParseError] = useState('');
   const [draft, setDraft] = useState(null);
   const recognitionRef = useRef(null);
-  const supported = Boolean(getSpeechRecognitionCtor());
+  const nativeVoiceSupported = hasNativeVoiceInput();
+  const webSpeechSupported = Boolean(getSpeechRecognitionCtor());
+  const supported = nativeVoiceSupported || webSpeechSupported;
   const activeAccounts = accounts.filter((a) => a && a.active !== false);
 
   useEffect(() => {
@@ -52,6 +55,9 @@ export default function VoiceQuickAddModal({
           // Ignore stop errors when already closed
         }
         recognitionRef.current = null;
+      }
+      if (typeof window !== 'undefined' && window.__moneywiseOnNativeSpeech) {
+        delete window.__moneywiseOnNativeSpeech;
       }
       setListening(false);
       setSaving(false);
@@ -92,7 +98,36 @@ export default function VoiceQuickAddModal({
     applyParsedText(val, { silentError: true });
   };
 
+  const startNativeSpeechFlow = () => {
+    setParseError('');
+    setListening(true);
+    const launched = startNativeVoiceInput(({ transcript: spokenText, error }) => {
+      setListening(false);
+      if (error) {
+        setParseError(error);
+        return;
+      }
+      const cleaned = String(spokenText || '').trim();
+      if (cleaned) {
+        setTranscript(cleaned);
+        applyParsedText(cleaned, { silentError: false });
+      }
+    }, 'en-IN');
+    if (!launched) {
+      setListening(false);
+      setParseError('Voice input is unavailable on this device. Type your phrase or tap a sample below.');
+    }
+  };
+
   const handleToggleSpeech = () => {
+    if (nativeVoiceSupported) {
+      if (listening) {
+        setListening(false);
+        return;
+      }
+      startNativeSpeechFlow();
+      return;
+    }
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setParseError('Browser speech recognition is unavailable in this browser. Type your phrase or tap a sample below.');
@@ -200,7 +235,13 @@ export default function VoiceQuickAddModal({
             <span>{listening ? 'Stop Listening' : supported ? 'Tap to Speak' : 'Speech Unavailable'}</span>
           </button>
           <span className="voice-status-text">
-            {listening ? 'Listening now (en-IN)… speak clearly' : supported ? 'Web Speech API ready' : 'Using text fallback'}
+            {listening
+              ? 'Listening now (en-IN)… speak clearly'
+              : nativeVoiceSupported
+                ? 'Android voice input ready'
+                : webSpeechSupported
+                  ? 'Web Speech API ready'
+                  : 'Using text fallback'}
           </span>
         </div>
 

@@ -88,3 +88,39 @@ export function registerForceReloadHandler(callback) {
     }
   };
 }
+
+/**
+ * Returns true when running inside the Android APK WebView with native voice bridge.
+ */
+export function hasNativeVoiceInput() {
+  const bridge = getBridge();
+  return Boolean(bridge && typeof bridge.startVoiceRecognition === 'function');
+}
+
+/**
+ * Launch native Android speech recognizer via AndroidBridge.startVoiceRecognition(lang).
+ * Delivers recognized phrase or error to `onResult({ transcript, error })`.
+ */
+export function startNativeVoiceInput(onResult, lang = 'en-IN') {
+  const bridge = getBridge();
+  if (!bridge || typeof bridge.startVoiceRecognition !== 'function' || typeof window === 'undefined') {
+    return false;
+  }
+  window.__moneywiseOnNativeSpeech = (transcript = '', error = '') => {
+    if (typeof onResult === 'function') {
+      onResult({
+        transcript: typeof transcript === 'string' ? transcript : '',
+        error: typeof error === 'string' ? error : '',
+      });
+    }
+  };
+  try {
+    bridge.startVoiceRecognition(String(lang || 'en-IN'));
+    return true;
+  } catch (err) {
+    if (typeof onResult === 'function') {
+      onResult({ transcript: '', error: err?.message || 'Native speech unavailable' });
+    }
+    return false;
+  }
+}

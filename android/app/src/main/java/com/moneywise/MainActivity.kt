@@ -1,6 +1,7 @@
 package com.moneywise
 
 import android.Manifest
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,9 +10,12 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -23,12 +27,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import com.moneywise.api.ApiClient
 import com.moneywise.permissions.PermissionHelper
 import com.moneywise.sync.SyncWorker
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -37,6 +43,34 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorOverlay: LinearLayout
     private lateinit var errorMessageView: TextView
     private var authPromptShowing = false
+    private var pendingAudioPermissionRequest: PermissionRequest? = null
+
+    private val recordAudioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val req = pendingAudioPermissionRequest
+        pendingAudioPermissionRequest = null
+        if (req != null) {
+            if (granted) {
+                req.grant(req.resources)
+            } else {
+                req.deny()
+            }
+        }
+    }
+
+    private val speechLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        val transcript = matches?.firstOrNull()?.trim().orEmpty()
+        val errorMsg = when {
+            result.resultCode == Activity.RESULT_OK && transcript.isNotEmpty() -> ""
+            result.resultCode == Activity.RESULT_CANCELED && transcript.isEmpty() -> ""
+            else -> "Could not capture speech. Tap Tap to Speak again or type below."
+        }
+        deliverNativeSpeechResult(transcript, errorMsg)
+    }
 
     private val dashboardUrl: String = BuildConfig.DASHBOARD_URL
 
@@ -118,6 +152,27 @@ class MainActivity : AppCompatActivity() {
                     val desc = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "Server may still be starting up"
                     errorMessageView.text = "Unable to connect to MoneyWise ($desc).\nPlease check your internet connection and tap Retry."
                     errorOverlay.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        // Enable WebView audio capture permissions for voice features
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                val wantsAudio = request.resources?.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) == true
+                if (!wantsAudio) {
+                    request.deny()
+                    return
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    runOnUiThread { request.grant(request.resources) }
+                } else {
+                    pendingAudioPermissionRequest?.deny()
+                    pendingAudioPermissionRequest = request
+                    recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
         }
@@ -292,6 +347,51 @@ class MainActivity : AppCompatActivity() {
                 activity.sendSystemNotification(title, message)
             }
         }
+
+        @JavascriptInterface
+        fun startVoiceRecognition(lang: String) {
+            activity.launchNativeSpeechInput(lang)
+        }
+    }
+
+    private fun deliverNativeSpeechResult(transcript: String, error: String) {
+        val safeTranscript = JSONObject.quote(transcript)
+        val safeError = JSONObject.quote(error)
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (window.__moneywiseOnNativeSpeech) { window.__moneywiseOnNativeSpeech($safeTranscript, $safeError); }",
+                null,
+            )
+        }
+    }
+
+    fun launchNativeSpeechInput(lang: String) {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 103)
+                deliverNativeSpeechResult(
+                    "",
+                    "Please allow Microphone permission in the Android prompt, then tap Tap to Speak again.",
+                )
+                return@runOnUiThread
+            }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.ifBlank { "en-IN" })
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak expense, e.g. spent 250 on lunch")
+            }
+            try {
+                speechLauncher.launch(intent)
+            } catch (e: Exception) {
+                android.util.Log.e("MainActivity", "Speech recognizer launch failed", e)
+                deliverNativeSpeechResult(
+                    "",
+                    "Android voice input service is unavailable on this device. Type your phrase or tap a sample below.",
+                )
+            }
+        }
     }
 
     fun sendSystemNotification(title: String, message: String) {
@@ -339,13 +439,19 @@ class MainActivity : AppCompatActivity() {
             PermissionHelper.requestOverlayPermission(this)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val hasReceiveSms = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-            val hasSendSms = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-            if (!hasReceiveSms || !hasSendSms) {
-                requestPermissions(
-                    arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
-                    101,
-                )
+            val needed = mutableListOf<String>()
+            if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.RECEIVE_SMS)
+                needed.add(Manifest.permission.READ_SMS)
+                needed.add(Manifest.permission.SEND_SMS)
+            }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.RECORD_AUDIO)
+            }
+            if (needed.isNotEmpty()) {
+                requestPermissions(needed.toTypedArray(), 101)
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -19,10 +19,12 @@ import {
 import { buildAbsoluteReportUrl, fetchAdminAnalytics } from '../api.js';
 import TourTooltip, { TOUR_STEPS_META } from '../../components/TourTooltip.jsx';
 import {
+  hasNativeVoiceInput,
   isAndroidWebView,
   notifyLoginSuccess,
   notifyLogout,
   registerForceReloadHandler,
+  startNativeVoiceInput,
   syncSavingsThresholdToAndroid,
   triggerSystemNotification,
 } from '../../bridge/androidBridge.js';
@@ -216,6 +218,20 @@ describe('Phase 6c walkthrough tour & admin API helper', () => {
     );
     expect(step9Html).toContain('Skip');
     expect(step9Html).toContain('Done');
+  });
+
+  it('invokes native Android voice recognition bridge and delivers transcript callback', () => {
+    const startVoiceRecognition = vi.fn(() => {
+      globalThis.window.__moneywiseOnNativeSpeech('spent 250 on lunch', '');
+    });
+    vi.stubGlobal('window', {
+      AndroidBridge: { startVoiceRecognition },
+    });
+    expect(hasNativeVoiceInput()).toBe(true);
+    const onResult = vi.fn();
+    expect(startNativeVoiceInput(onResult, 'en-IN')).toBe(true);
+    expect(startVoiceRecognition).toHaveBeenCalledWith('en-IN');
+    expect(onResult).toHaveBeenCalledWith({ transcript: 'spent 250 on lunch', error: '' });
   });
 
   it('sends Bearer JWT to /api/admin/analytics and preserves HTTP error status on 403', async () => {
