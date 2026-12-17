@@ -130,5 +130,6 @@ describe('Multi-Account UI Components (SSR)', () => {
     expect(dashHtml).toContain('Account Scope');
 
     expect(accountsHtml).toContain('Delete');
+    expect(dashHtml).not.toContain('border-left:4px solid var(--color-needs)');
   });
 });

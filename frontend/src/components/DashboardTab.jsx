@@ -242,8 +242,8 @@ export default function DashboardTab({
           <TourTooltip step={1} activeTourStep={activeTourStep} onDismiss={onDismissTourStep} />
         </div>
 
-        <div className="metrics-side-grid" style={{ gridTemplateRows: 'repeat(3, 1fr)', height: '100%' }}>
-          <div className="card metric-card metric-income" style={{ borderLeft: '4px solid var(--color-needs)' }}>
+        <div className="metrics-side-grid">
+          <div className="card metric-card metric-income-green">
             <span className="metric-label">Monthly Income</span>
             <span className="metric-value" id="dash-monthly-income" style={{ color: 'var(--color-needs)' }}>
               ₹{formatNumber(summary.effectiveIncome)}
@@ -418,7 +418,7 @@ export default function DashboardTab({
               <div
                 style={{
                   textAlign: 'center',
-                  padding: '2rem',
+                  padding: '1rem 0.75rem',
                   color: 'var(--text-secondary)',
                   fontSize: '0.875rem',
                 }}
