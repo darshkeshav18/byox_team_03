@@ -62,7 +62,7 @@ class PreferencesSchema(BaseModel):
 
     notifications: NotificationPreferencesSchema = Field(default_factory=NotificationPreferencesSchema)
     darkMode: bool = False
-    showTooltips: bool = True
+    showTooltips: bool = False
     tourCompleted: bool = False
     hideBalance: bool = False
     warnedThresholds: dict[str, Any] = Field(default_factory=dict)

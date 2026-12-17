@@ -2338,10 +2338,7 @@ input:checked + .switch-slider:before { transform: translateX(20px); background-
   background: rgba(99, 102, 241, 0.98);
 }
 
-/* Hover-activation based on show-tour-tooltips toggle class on body */
-body.show-tour-tooltips:not(.tour-active) .has-tour-tooltip:hover .tour-tooltip-card {
-  display: block;
-}
+/* Hover auto-opening disabled on touch screens so dismissed tour tooltips never loop */
 
 /* Tooltip Content Typography & Layout */
 .tooltip-header {
@@ -2392,6 +2389,29 @@ body.show-tour-tooltips:not(.tour-active) .has-tour-tooltip:hover .tour-tooltip-
 
 .tooltip-dots .dot.active {
   background: white;
+}
+
+.tooltip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tooltip-skip-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.85);
+  padding: 0.25rem 0.5rem;
+  font-size: 0.68rem;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.tooltip-skip-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: white;
 }
 
 .tooltip-btn {

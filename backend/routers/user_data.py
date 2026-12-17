@@ -190,7 +190,7 @@ def get_user_data(
             phoneNumber=prefs_row.phone_number if prefs_row else "",
         ),
         darkMode=prefs_row.dark_mode if prefs_row else False,
-        showTooltips=prefs_row.show_tooltips if prefs_row else True,
+        showTooltips=prefs_row.show_tooltips if prefs_row else False,
         tourCompleted=prefs_row.tour_completed if prefs_row else False,
         hideBalance=prefs_row.hide_balance if prefs_row else False,
         warnedThresholds=_reassemble_warned_thresholds(warnings),

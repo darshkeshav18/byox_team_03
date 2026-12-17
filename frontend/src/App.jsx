@@ -87,7 +87,7 @@ const TAB_TITLES = {
 const DEFAULT_PREFS = {
   notifications: { overspend: true, renewal: true, goals: true, phoneNumber: '' },
   darkMode: false,
-  showTooltips: true,
+  showTooltips: false,
   tourCompleted: false,
   hideBalance: false,
   warnedThresholds: {},
@@ -230,24 +230,21 @@ export default function App() {
 
   // Keep body tour classes synchronized with user preferences and active tour state
   useEffect(() => {
-    const showTooltips = preferences?.showTooltips !== false;
+    const showTooltips = preferences?.showTooltips === true;
     document.body.classList.toggle('show-tour-tooltips', showTooltips);
     document.body.classList.toggle('tour-active', tourStep !== null);
   }, [preferences?.showTooltips, tourStep]);
 
-  // Auto-launch step 1 of 9-step walkthrough once user has an active profile and hasn't completed tour
+  // Tour only opens when explicitly requested by user in Settings (never auto-loops after onboarding)
   useEffect(() => {
     if (!user?.loggedIn || !profile || pathname === '/admin') {
       tourBootstrappedRef.current = false;
       setTourStep(null);
       return;
     }
-    const showTooltips = preferences?.showTooltips !== false;
+    const showTooltips = preferences?.showTooltips === true;
     const tourCompleted = preferences?.tourCompleted === true;
-    if (showTooltips && !tourCompleted && !tourBootstrappedRef.current) {
-      tourBootstrappedRef.current = true;
-      setTourStep(1);
-    } else if (!showTooltips || tourCompleted) {
+    if (!showTooltips || tourCompleted) {
       setTourStep(null);
     }
   }, [user?.loggedIn, profile, pathname, preferences?.showTooltips, preferences?.tourCompleted]);
@@ -1210,7 +1207,7 @@ export default function App() {
   const handleSelectTab = (tabId) => {
     setActiveTab(tabId);
     setSidebarOpen(false);
-    if (tourStep !== null && preferences?.showTooltips !== false && preferences?.tourCompleted !== true) {
+    if (tourStep !== null && preferences?.showTooltips === true && preferences?.tourCompleted !== true) {
       const tabToStep = {
         dashboard: tourStep === 2 ? 2 : 1,
         expenses: 3,
@@ -1225,17 +1222,17 @@ export default function App() {
     }
   };
 
-  const handleDismissTourStep = async (step) => {
-    if (step >= 1 && step < 9) {
+  const handleDismissTourStep = async (step, skip = false) => {
+    if (!skip && step >= 1 && step < 9) {
       const nextStep = step + 1;
       const nextTab = TOUR_STEPS_META[nextStep]?.tab;
       if (nextTab && nextTab !== activeTab) setActiveTab(nextTab);
       setTourStep(nextStep);
     } else {
       setTourStep(null);
-      setActiveTab('dashboard');
-      await commitFinanceData({ nextPreferences: { ...preferences, tourCompleted: true } });
-      showToast('Onboarding walkthrough completed!', 'success');
+      if (!skip) setActiveTab('dashboard');
+      await commitFinanceData({ nextPreferences: { ...preferences, showTooltips: false, tourCompleted: true } });
+      showToast(skip ? 'Walkthrough skipped. You can replay it anytime in Settings.' : 'Onboarding walkthrough completed!', skip ? 'info' : 'success');
     }
   };
 
@@ -1269,7 +1266,7 @@ export default function App() {
       setTourStep(1);
       showToast('Walkthrough tooltips enabled. Starting demo tour!', 'info');
     } else {
-      const nextPrefs = { ...preferences, showTooltips: false };
+      const nextPrefs = { ...preferences, showTooltips: false, tourCompleted: true };
       setTourStep(null);
       await commitFinanceData({ nextPreferences: nextPrefs });
       showToast('Walkthrough tooltips disabled', 'info');

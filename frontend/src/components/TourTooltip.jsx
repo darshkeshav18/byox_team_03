@@ -76,16 +76,28 @@ export default function TourTooltip({ step, activeTourStep, tourDismissed, onDis
             <span key={i + 1} className={`dot${i + 1 === step ? ' active' : ''}`} />
           ))}
         </div>
-        <button
-          type="button"
-          className="tooltip-btn"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDismiss(step);
-          }}
-        >
-          Got It
-        </button>
+        <div className="tooltip-actions">
+          <button
+            type="button"
+            className="tooltip-skip-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss(step, true);
+            }}
+          >
+            Skip
+          </button>
+          <button
+            type="button"
+            className="tooltip-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss(step, false);
+            }}
+          >
+            {step === 9 ? 'Done' : 'Got It'}
+          </button>
+        </div>
       </div>
     </div>
   );

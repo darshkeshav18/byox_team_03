@@ -1,3 +1,5 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import sharedFixtures from '../../../../shared/fixtures/budget_math_fixtures.json';
 import {
@@ -15,7 +17,7 @@ import {
   normalizeSplits,
 } from '../budgetMath.js';
 import { buildAbsoluteReportUrl, fetchAdminAnalytics } from '../api.js';
-import { TOUR_STEPS_META } from '../../components/TourTooltip.jsx';
+import TourTooltip, { TOUR_STEPS_META } from '../../components/TourTooltip.jsx';
 import {
   isAndroidWebView,
   notifyLoginSuccess,
@@ -198,10 +200,22 @@ describe('Phase 6c walkthrough tour & admin API helper', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defines all 9 sequential walkthrough tour steps', () => {
+  it('defines all 9 sequential walkthrough tour steps and renders Skip + Done actions', () => {
     expect(Object.keys(TOUR_STEPS_META).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(TOUR_STEPS_META[6].tab).toBe('investments');
     expect(TOUR_STEPS_META[9].tab).toBe('settings');
+
+    const step1Html = renderToStaticMarkup(
+      React.createElement(TourTooltip, { step: 1, activeTourStep: 1, onDismiss: () => {} }),
+    );
+    expect(step1Html).toContain('Skip');
+    expect(step1Html).toContain('Got It');
+
+    const step9Html = renderToStaticMarkup(
+      React.createElement(TourTooltip, { step: 9, activeTourStep: 9, onDismiss: () => {} }),
+    );
+    expect(step9Html).toContain('Skip');
+    expect(step9Html).toContain('Done');
   });
 
   it('sends Bearer JWT to /api/admin/analytics and preserves HTTP error status on 403', async () => {

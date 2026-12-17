@@ -471,3 +471,71 @@ def test_own_account_transfer_suggestion_and_demo_seed_helper(client_and_db):
     merged = client.post(f"/api/accounts/{sbi_id}/merge", headers=headers, json={"sourceAccountId": extra["id"]})
     assert merged.status_code == 200
     assert str(transaction_counts_as_spend_filter(models.Account, models.Transaction))
+
+
+def test_delete_account_preserves_transactions_and_defaults_light_mode(client_and_db):
+    """Deleting an account removes only the account while preserving ledger rows; new accounts default to light mode & tour off."""
+    client, _sf = client_and_db
+    headers = _register_and_setup(client, "delete_acct_user")
+
+    # Register fresh user with zero preference overrides -> Light mode default & tooltips off
+    fresh_reg = client.post(
+        "/api/auth/register",
+        json={"username": "fresh_light_user", "email": "fresh_light@example.test", "password": "Password123!"},
+    )
+    assert fresh_reg.status_code == 201
+    fresh_headers = {"Authorization": f"Bearer {fresh_reg.json()['access_token']}"}
+    fresh_data = client.get("/api/user/data", headers=fresh_headers).json()
+    assert fresh_data["preferences"]["darkMode"] is False
+    assert fresh_data["preferences"]["showTooltips"] is False
+    assert fresh_data["preferences"]["tourCompleted"] is False
+
+    # Create bank account + ingest a transaction linked to it, then delete the account
+    created = client.post(
+        "/api/accounts",
+        headers=headers,
+        json={"bank": "Kotak", "accountType": "savings", "maskedLast4": "7788", "nickname": "Kotak Temp", "balance": 9000},
+    )
+    assert created.status_code == 201
+    acct_id = created.json()["account"]["id"]
+
+    save_res = client.post(
+        "/api/user/data",
+        headers=headers,
+        json={
+            "ledgerChanges": {
+                "creates": [
+                    {
+                        "key": "txn-del-test-1",
+                        "expense": {
+                            "amount": 320,
+                            "type": "debit",
+                            "kind": "expense",
+                            "bucket": "Wants",
+                            "category": "Cafe & Snacks",
+                            "date": "2026-12-10",
+                            "note": "Tea & Snack",
+                            "accountId": acct_id,
+                        },
+                    }
+                ],
+                "edits": [],
+                "deletes": [],
+            }
+        },
+    )
+    assert save_res.status_code == 200
+
+    deleted = client.delete(f"/api/accounts/{acct_id}", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["deletedId"] == acct_id
+
+    accts_after = client.get("/api/accounts", headers=headers).json()["accounts"]
+    assert all(a["id"] != acct_id for a in accts_after)
+
+    data_after = client.get("/api/user/data", headers=headers).json()
+    kept_txn = next(t for t in data_after["expenses"] if t["note"] == "Tea & Snack")
+    assert kept_txn["accountId"] is None
+
+    # Repeated delete returns 404
+    assert client.delete(f"/api/accounts/{acct_id}", headers=headers).status_code == 404

@@ -81,6 +81,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
         notify_renewal=True,
         notify_goals=True,
         dark_mode=False,
+        show_tooltips=False,
     )
     db.add(prefs)
     db.commit()

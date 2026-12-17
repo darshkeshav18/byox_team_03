@@ -229,14 +229,14 @@ export default function SettingsTab({
 
           <div className="settings-option">
             <div className="settings-option-text">
-              <h4>Onboarding Walkthrough Tooltips</h4>
-              <p>Displays helpful explanation bubbles when hovering over key components.</p>
+              <h4>Onboarding Walkthrough Guide</h4>
+              <p>Turn on whenever you want to replay the 9-step interactive tour.</p>
             </div>
             <label className="switch">
               <input
                 type="checkbox"
                 id="settings-pref-tooltips"
-                checked={preferences?.showTooltips !== false}
+                checked={preferences?.showTooltips === true}
                 onChange={(e) => onToggleTooltips(e.target.checked)}
               />
               <span className="switch-slider" />
