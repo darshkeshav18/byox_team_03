@@ -42,6 +42,7 @@ import {
   confirmSuggestedTransferApi,
   createAccount,
   deactivateAccountApi,
+  deleteAccountApi,
   dismissSuggestedTransferApi,
   fetchMetaConstants,
   fetchUserData,
@@ -712,6 +713,38 @@ export default function App() {
     if (selectedAccountId === accountId) setSelectedAccountId('all');
     setAccounts(nextAccounts);
     persistLocal({ accounts: nextAccounts });
+  };
+
+  const handleDeleteAccount = async (acct) => {
+    const accountId = typeof acct === 'string' ? acct : acct?.id;
+    const nickname = typeof acct === 'string' ? 'this account' : acct?.nickname || 'this account';
+    if (!accountId) return;
+    const confirmed = await askConfirm(
+      'Delete Bank Account',
+      `Permanently remove "${nickname}"? Existing ledger transactions will remain preserved.`,
+      'Delete Account',
+    );
+    if (!confirmed) return;
+
+    if (canSyncLedger(user, token)) {
+      try {
+        await deleteAccountApi(token, accountId);
+        if (selectedAccountId === accountId) setSelectedAccountId('all');
+        await refreshFromBackend();
+        showToast(`${nickname} deleted`, 'info');
+      } catch (err) {
+        showToast(err.message || 'Could not delete account', 'danger');
+      }
+      return;
+    }
+
+    const nextAccounts = accounts.filter((a) => a.id !== accountId);
+    const nextExpenses = expenses.map((e) => (e.accountId === accountId ? { ...e, accountId: undefined, accountLabel: undefined } : e));
+    if (selectedAccountId === accountId) setSelectedAccountId('all');
+    setAccounts(nextAccounts);
+    await commitFinanceData({ nextExpenses });
+    persistLocal({ accounts: nextAccounts });
+    showToast(`${nickname} deleted`, 'info');
   };
 
   const handleFlipTransactionKind = async (exp) => {
@@ -1486,6 +1519,7 @@ export default function App() {
               onUpdateAccount={handleUpdateAccountInline}
               onMergeAccounts={handleMergeAccounts}
               onDeactivateAccount={handleDeactivateAccount}
+              onDeleteAccount={handleDeleteAccount}
               onFilterLedgerByAccount={(acctId) => {
                 setSelectedAccountId(acctId);
                 handleSelectTab('expenses');

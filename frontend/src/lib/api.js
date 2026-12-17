@@ -170,6 +170,14 @@ export function deactivateAccountApi(token, accountId) {
   );
 }
 
+export function deleteAccountApi(token, accountId) {
+  return requestJson(
+    `/api/accounts/${encodeURIComponent(accountId)}`,
+    { method: 'DELETE' },
+    token,
+  );
+}
+
 export function flipTransactionKindApi(token, ledgerId, payload) {
   return requestJson(
     `/api/transactions/${encodeURIComponent(ledgerId)}/kind`,

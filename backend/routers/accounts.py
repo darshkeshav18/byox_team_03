@@ -231,3 +231,21 @@ def deactivate_account(
     db.refresh(row)
     txns = db.query(Transaction).filter(Transaction.user_id == current_user.id, Transaction.account_id == row.id).all()
     return {"success": True, "account": serialize_account(row, txns)}
+
+
+@router.delete("/{account_id}")
+def delete_account(
+    account_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Permanently delete a connected account while preserving existing ledger transactions."""
+    row = _get_owned_account(db, current_user.id, account_id)
+    (
+        db.query(Transaction)
+        .filter(Transaction.user_id == current_user.id, Transaction.account_id == row.id)
+        .update({"account_id": None}, synchronize_session=False)
+    )
+    db.delete(row)
+    db.commit()
+    return {"success": True, "deletedId": account_id}

@@ -128,5 +128,7 @@ describe('Multi-Account UI Components (SSR)', () => {
     );
     expect(dashHtml).toContain('New account detected');
     expect(dashHtml).toContain('Account Scope');
+
+    expect(accountsHtml).toContain('Delete');
   });
 });

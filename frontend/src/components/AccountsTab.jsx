@@ -7,6 +7,7 @@ import {
   Merge,
   Plus,
   PowerOff,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { formatNumber } from '../lib/budgetMath.js';
@@ -25,6 +26,7 @@ export default function AccountsTab({
   onUpdateAccount,
   onMergeAccounts,
   onDeactivateAccount,
+  onDeleteAccount,
   onFilterLedgerByAccount,
 }) {
   const [mergeSourceByTarget, setMergeSourceByTarget] = useState({});
@@ -224,6 +226,15 @@ export default function AccountsTab({
                         <PowerOff size={13} /> Deactivate
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline"
+                      style={{ fontSize: '0.76rem', padding: '0.35rem 0.65rem' }}
+                      onClick={() => onDeleteAccount?.(acct)}
+                      aria-label={`Delete ${acct.nickname}`}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
                   </div>
                 </div>
               );
@@ -238,15 +249,26 @@ export default function AccountsTab({
             </h4>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               {inactiveAccounts.map((acct) => (
-                <button
-                  key={acct.id}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: '0.78rem' }}
-                  onClick={() => onUpdateAccount(acct.id, { active: true })}
-                >
-                  Reactivate {acct.nickname}
-                </button>
+                <div key={acct.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.78rem' }}
+                    onClick={() => onUpdateAccount(acct.id, { active: true })}
+                  >
+                    Reactivate {acct.nickname}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline"
+                    style={{ fontSize: '0.76rem', padding: '0.35rem 0.55rem' }}
+                    onClick={() => onDeleteAccount?.(acct)}
+                    aria-label={`Delete inactive ${acct.nickname}`}
+                    title={`Delete ${acct.nickname}`}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               ))}
             </div>
           </div>
